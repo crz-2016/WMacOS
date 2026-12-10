@@ -65,6 +65,29 @@ function Restore-MacThemePersonalization {
   Set-PersonalizationState -Root $Root -TestMode $TestMode -State $restored
 }
 
+function Install-MacThemeVisualLayer {
+  param([string]$Root)
+
+  $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+  $source = Join-Path $repo 'assets/core'
+  $manifestPath = Join-Path $source 'manifest.json'
+  if (-not (Test-Path $manifestPath)) {
+    throw "Visual asset manifest not found at $manifestPath"
+  }
+
+  $manifest = Get-Content -Path $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  foreach ($asset in $manifest.assets) {
+    if (-not (Test-Path (Join-Path $source $asset.path))) {
+      throw "Visual asset missing: $($asset.path)"
+    }
+  }
+
+  $destination = Join-Path $Root 'assets/core'
+  New-Item -ItemType Directory -Path $destination -Force | Out-Null
+  Copy-Item -Path (Join-Path $source '*') -Destination $destination -Recurse -Force
+  return @(Get-ChildItem -Path $destination -Recurse -File | ForEach-Object { $_.FullName })
+}
+
 function Install-MacTheme {
   param([string]$TestRoot)
 
@@ -99,6 +122,9 @@ function Install-MacTheme {
     )
     $theme | Set-Content -Path $themeFile -Encoding UTF8
     $createdFiles += $themeFile
+
+    $assetFiles = Install-MacThemeVisualLayer -Root $root
+    $createdFiles += $assetFiles
 
     $applied = [pscustomobject]@{
       Wallpaper      = $wallpaper
