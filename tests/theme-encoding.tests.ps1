@@ -21,7 +21,13 @@ try {
   Assert-True (-not $hasUtf8Bom) 'theme file must not start with a UTF-8 BOM'
   Assert-True ($bytes[0] -eq 0x5B) 'theme file must start with ['
 
-  Write-Host 'PASS: theme encoding seam'
+  $content = [Text.Encoding]::ASCII.GetString($bytes)
+  foreach ($section in @('[Theme]', '[Control Panel\Cursors]', '[Control Panel\Desktop]', '[VisualStyles]', '[boot]', '[MasterThemeSelector]', '[Sounds]')) {
+    Assert-True ($content.Contains($section)) "theme file must contain $section"
+  }
+  Assert-True ($content -match 'MTSM=RJSPBS') 'theme file must use the standard MTSM selector'
+
+  Write-Host 'PASS: theme encoding and structure seam'
 }
 finally {
   if (Test-Path $root) { Remove-Item -Path $root -Recurse -Force }
