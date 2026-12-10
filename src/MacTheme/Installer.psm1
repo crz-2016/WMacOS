@@ -289,6 +289,62 @@ function Initialize-MacThemeHelperRuntime {
   return @($destination)
 }
 
+function Get-MacThemeFeatures {
+  param([string]$Root)
+  $path = Join-Path $Root 'features.json'
+  if (Test-Path $path) {
+    return Get-Content -Path $path -Raw -Encoding UTF8 | ConvertFrom-Json
+  }
+  return [pscustomobject]@{
+    Dock           = $true
+    Launchpad      = $true
+    Spotlight      = $true
+    WindowControls = $true
+    MenuBar        = $true
+  }
+}
+
+function Write-MacThemeFeatures {
+  param([string]$Root, [object]$Features)
+  $Features | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $Root 'features.json') -Encoding UTF8
+  $ini = @(
+    '[Features]',
+    "Dock=$([int][bool]$Features.Dock)",
+    "Launchpad=$([int][bool]$Features.Launchpad)",
+    "Spotlight=$([int][bool]$Features.Spotlight)",
+    "WindowControls=$([int][bool]$Features.WindowControls)",
+    "MenuBar=$([int][bool]$Features.MenuBar)"
+  )
+  $ini | Set-Content -Path (Join-Path $Root 'features.ini') -Encoding UTF8
+}
+
+function Initialize-MacThemeFeatures {
+  param([string]$Root)
+  $features = [pscustomobject]@{
+    Dock           = $true
+    Launchpad      = $true
+    Spotlight      = $true
+    WindowControls = $true
+    MenuBar        = $true
+  }
+  Write-MacThemeFeatures -Root $Root -Features $features
+  return @((Join-Path $Root 'features.json'), (Join-Path $Root 'features.ini'))
+}
+
+function Set-MacThemeFeature {
+  param([string]$Root, [string]$Name, [bool]$Enabled)
+
+  $allowed = @('Dock', 'Launchpad', 'Spotlight', 'WindowControls', 'MenuBar')
+  if ($allowed -notcontains $Name) {
+    throw "Unknown feature: $Name"
+  }
+
+  $features = Get-MacThemeFeatures -Root $Root
+  $features | Add-Member -NotePropertyName $Name -NotePropertyValue $Enabled -Force
+  Write-MacThemeFeatures -Root $Root -Features $features
+  return $features
+}
+
 function Install-MacTheme {
   param([string]$TestRoot)
 
@@ -309,6 +365,9 @@ function Install-MacTheme {
 
     $helperFiles = Initialize-MacThemeHelperRuntime -Root $root -TestMode $testMode
     $createdFiles += $helperFiles
+
+    $featureFiles = Initialize-MacThemeFeatures -Root $root
+    $createdFiles += $featureFiles
 
     $adaptation = New-MacThemeScreenAdaptation -Root $root
     $wallpaper = $adaptation.WallpaperPath
@@ -394,4 +453,4 @@ function Invoke-MacThemeRollback {
   Write-Log -Root $root -Name 'rollback.log' -Message "Rollback completed. TestMode=$testMode"
 }
 
-Export-ModuleMember -Function Install-MacTheme, Invoke-MacThemeRollback, Get-MacThemeSettings, Set-MacThemeAutoStart, Get-MacThemeRoot, Get-MacThemeHelperStatus, Set-MacThemeHelperRunning
+Export-ModuleMember -Function Install-MacTheme, Invoke-MacThemeRollback, Get-MacThemeSettings, Set-MacThemeAutoStart, Get-MacThemeRoot, Get-MacThemeHelperStatus, Set-MacThemeHelperRunning, Get-MacThemeFeatures, Set-MacThemeFeature

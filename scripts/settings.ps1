@@ -6,7 +6,10 @@ param(
   [switch]$DisableAutoStart,
   [switch]$StartHelper,
   [switch]$StopHelper,
-  [switch]$HelperStatus
+  [switch]$HelperStatus,
+  [switch]$FeatureStatus,
+  [string]$EnableFeature,
+  [string]$DisableFeature
 )
 
 $module = Join-Path $PSScriptRoot '..\src\MacTheme\Installer.psm1'
@@ -20,12 +23,25 @@ if ($StartHelper -and $StopHelper) {
   Write-Error 'StartHelper and StopHelper cannot be used together.'
   exit 1
 }
+if ($EnableFeature -and $DisableFeature) {
+  Write-Error 'EnableFeature and DisableFeature cannot be used together.'
+  exit 1
+}
 
 try {
   $root = Get-MacThemeRoot -TestRoot $TestRoot
   $testMode = [bool]$TestRoot
 
-  if ($StartHelper) {
+  if ($FeatureStatus) {
+    $settings = Get-MacThemeFeatures -Root $root
+  }
+  elseif ($EnableFeature) {
+    $settings = Set-MacThemeFeature -Root $root -Name $EnableFeature -Enabled $true
+  }
+  elseif ($DisableFeature) {
+    $settings = Set-MacThemeFeature -Root $root -Name $DisableFeature -Enabled $false
+  }
+  elseif ($StartHelper) {
     $settings = Set-MacThemeHelperRunning -Root $root -TestMode $testMode -Running $true
   }
   elseif ($StopHelper) {
