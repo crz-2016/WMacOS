@@ -1,5 +1,3 @@
-$script:WallpaperPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
-
 function Get-MacThemeRoot {
   param([string]$TestRoot)
   if ($TestRoot) { return $TestRoot }
@@ -88,6 +86,91 @@ function Install-MacThemeVisualLayer {
   return @(Get-ChildItem -Path $destination -Recurse -File | ForEach-Object { $_.FullName })
 }
 
+function Get-MacThemeScreenMetrics {
+  Add-Type -AssemblyName System.Windows.Forms
+  Add-Type -AssemblyName System.Drawing
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen
+  $scale = 1.0
+  try {
+    $graphics = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
+    if ($graphics) {
+      $scale = [double]$graphics.DpiX / 96.0
+      $graphics.Dispose()
+    }
+  } catch {
+    $scale = 1.0
+  }
+  return [pscustomobject]@{
+    Width  = [int]$screen.Bounds.Width
+    Height = [int]$screen.Bounds.Height
+    Scale  = [math]::Round($scale, 2)
+  }
+}
+
+function New-MacThemeGradientBmp {
+  param([string]$Path, [int]$Width, [int]$Height)
+
+  $rowSize = [int]([math]::Floor((($Width * 3 + 3) / 4) * 4))
+  $pixelDataSize = $rowSize * $Height
+  $fileSize = 54 + $pixelDataSize
+  $stream = [IO.File]::Open($Path, [IO.FileMode]::Create)
+  try {
+    $writer = New-Object IO.BinaryWriter($stream)
+    $writer.Write([Text.Encoding]::ASCII.GetBytes('BM'))
+    $writer.Write([int]$fileSize)
+    $writer.Write([int]0)
+    $writer.Write([int]54)
+    $writer.Write([int]40)
+    $writer.Write([int]$Width)
+    $writer.Write([int]$Height)
+    $writer.Write([int16]1)
+    $writer.Write([int16]24)
+    $writer.Write([int]0)
+    $writer.Write([int]$pixelDataSize)
+    $writer.Write([int]2835)
+    $writer.Write([int]2835)
+    $writer.Write([int]0)
+    $writer.Write([int]0)
+    for ($y = 0; $y -lt $Height; $y++) {
+      for ($x = 0; $x -lt $Width; $x++) {
+        $t = ($x + $y) / ($Width + $Height)
+        $writer.Write([byte]([int](245 - 30 * $t)))
+        $writer.Write([byte]([int](247 - 35 * $t)))
+        $writer.Write([byte]([int](252 - 20 * $t)))
+      }
+      $padding = $rowSize - ($Width * 3)
+      for ($p = 0; $p -lt $padding; $p++) { $writer.Write([byte]0) }
+    }
+  }
+  finally {
+    $stream.Dispose()
+  }
+}
+
+function New-MacThemeScreenAdaptation {
+  param([string]$Root)
+
+  $metrics = Get-MacThemeScreenMetrics
+  $wallpaper = Join-Path $Root 'wallpaper-adapted.bmp'
+  New-MacThemeGradientBmp -Path $wallpaper -Width $metrics.Width -Height $metrics.Height
+
+  $layout = [pscustomobject]@{
+    mode     = 'screen-adaptive'
+    width    = $metrics.Width
+    height   = $metrics.Height
+    scale    = $metrics.Scale
+    wallpaper = $wallpaper
+  }
+  $layout | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $Root 'layout.json') -Encoding UTF8
+
+  return [pscustomobject]@{
+    WallpaperPath = $wallpaper
+    Width         = $metrics.Width
+    Height        = $metrics.Height
+    Scale         = $metrics.Scale
+  }
+}
+
 function Install-MacTheme {
   param([string]$TestRoot)
 
@@ -103,9 +186,10 @@ function Install-MacTheme {
       $original | ConvertTo-Json -Depth 4 | Set-Content -Path $snapshot -Encoding UTF8
     }
 
-    $wallpaper = Join-Path $root 'wallpaper.png'
-    [IO.File]::WriteAllBytes($wallpaper, [Convert]::FromBase64String($script:WallpaperPngBase64))
+    $adaptation = New-MacThemeScreenAdaptation -Root $root
+    $wallpaper = $adaptation.WallpaperPath
     $createdFiles += $wallpaper
+    $createdFiles += (Join-Path $root 'layout.json')
 
     $themeFile = Join-Path $root 'MacTheme-Minimal.theme'
     $theme = @(
