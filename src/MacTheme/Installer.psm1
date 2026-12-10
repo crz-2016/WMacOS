@@ -54,6 +54,17 @@ function Set-PersonalizationState {
   }
 }
 
+function Restore-MacThemePersonalization {
+  param([string]$Root, [bool]$TestMode, [object]$Original)
+  $restored = [pscustomobject]@{
+    Wallpaper      = $Original.Wallpaper
+    WallpaperStyle = $Original.WallpaperStyle
+    TileWallpaper  = $Original.TileWallpaper
+    ThemeApplied   = $false
+  }
+  Set-PersonalizationState -Root $Root -TestMode $TestMode -State $restored
+}
+
 function Install-MacTheme {
   param([string]$TestRoot)
 
@@ -89,10 +100,6 @@ function Install-MacTheme {
     $theme | Set-Content -Path $themeFile -Encoding UTF8
     $createdFiles += $themeFile
 
-    if ($env:MACTEME_FAIL_AFTER_ASSET_WRITE -eq '1') {
-      throw 'Injected failure after asset write'
-    }
-
     $applied = [pscustomobject]@{
       Wallpaper      = $wallpaper
       WallpaperStyle = '10'
@@ -100,6 +107,14 @@ function Install-MacTheme {
       ThemeApplied   = $true
     }
     Set-PersonalizationState -Root $root -TestMode $testMode -State $applied
+
+    if (-not $testMode) {
+      Invoke-Item -Path $themeFile
+    }
+
+    if ($env:MACTEME_TEST_FAIL_AFTER_THEME_APPLY -eq '1') {
+      throw 'Injected failure after theme apply'
+    }
 
     $manifest = [pscustomobject]@{
       version     = 1
@@ -111,20 +126,13 @@ function Install-MacTheme {
     }
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $root 'rollback-manifest.json') -Encoding UTF8
 
-    $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    Write-Log -Root $root -Name 'install.log' -Message "Install completed. TestMode=$testMode Elevated=$elevated"
+    Write-Log -Root $root -Name 'install.log' -Message "Install completed. TestMode=$testMode"
   }
   catch {
     $snapshot = Join-Path $root 'personalization.original.json'
     if (Test-Path $snapshot) {
       $original = Get-Content -Path $snapshot -Raw -Encoding UTF8 | ConvertFrom-Json
-      $restore = [pscustomobject]@{
-        Wallpaper      = $original.Wallpaper
-        WallpaperStyle = $original.WallpaperStyle
-        TileWallpaper  = $original.TileWallpaper
-        ThemeApplied   = $false
-      }
-      Set-PersonalizationState -Root $root -TestMode $testMode -State $restore
+      Restore-MacThemePersonalization -Root $root -TestMode $testMode -Original $original
     }
     foreach ($file in $createdFiles) { if (Test-Path $file) { Remove-Item -Path $file -Force } }
     Write-Log -Root $root -Name 'install.log' -Message "Install failed and rolled back: $($_.Exception.Message)"
@@ -132,7 +140,7 @@ function Install-MacTheme {
   }
 }
 
-function Uninstall-MacTheme {
+function Invoke-MacThemeRollback {
   param([string]$TestRoot)
 
   $testMode = [bool]$TestRoot
@@ -145,16 +153,10 @@ function Uninstall-MacTheme {
   $manifest = Get-Content -Path $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
   $snapshot = Join-Path $root $manifest.snapshot
   $original = Get-Content -Path $snapshot -Raw -Encoding UTF8 | ConvertFrom-Json
-  $restored = [pscustomobject]@{
-    Wallpaper      = $original.Wallpaper
-    WallpaperStyle = $original.WallpaperStyle
-    TileWallpaper  = $original.TileWallpaper
-    ThemeApplied   = $false
-  }
 
-  Set-PersonalizationState -Root $root -TestMode $testMode -State $restored
+  Restore-MacThemePersonalization -Root $root -TestMode $testMode -Original $original
   foreach ($file in $manifest.files) { if (Test-Path $file) { Remove-Item -Path $file -Force } }
-  Write-Log -Root $root -Name 'uninstall.log' -Message "Uninstall completed. TestMode=$testMode"
+  Write-Log -Root $root -Name 'rollback.log' -Message "Rollback completed. TestMode=$testMode"
 }
 
-Export-ModuleMember -Function Install-MacTheme, Uninstall-MacTheme
+Export-ModuleMember -Function Install-MacTheme, Invoke-MacThemeRollback

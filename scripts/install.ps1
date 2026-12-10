@@ -1,7 +1,6 @@
 [CmdletBinding()]
 param(
-  [string]$TestRoot,
-  [switch]$NonInteractive
+  [string]$TestRoot
 )
 
 $module = Join-Path $PSScriptRoot '..\src\MacTheme\Installer.psm1'

@@ -10,7 +10,7 @@ function Invoke-Script {
   $previous = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
   try {
-    & $Path -TestRoot $TestRoot -NonInteractive 2>$null | Out-Null
+    & $Path -TestRoot $TestRoot 2>$null | Out-Null
     return $LASTEXITCODE
   }
   finally {
@@ -51,26 +51,26 @@ try {
   $installLog = Join-Path $root 'install.log'
   Assert-True (Test-Path $installLog) 'install must write a reviewable log'
 
-  $uninstallCode = Invoke-Script -Path $uninstall -TestRoot $root
-  Assert-True ($uninstallCode -eq 0) 'uninstall command must exit 0'
+  $rollbackCode = Invoke-Script -Path $uninstall -TestRoot $root
+  Assert-True ($rollbackCode -eq 0) 'rollback command must exit 0'
 
   $restored = Get-Content -Path $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
-  Assert-True ($restored.Wallpaper -eq 'before') 'uninstall must restore wallpaper'
-  Assert-True ($restored.ThemeApplied -eq $false) 'uninstall must clear theme application state'
+  Assert-True ($restored.Wallpaper -eq 'before') 'rollback must restore wallpaper'
+  Assert-True ($restored.ThemeApplied -eq $false) 'rollback must clear theme application state'
 
-  $uninstallLog = Join-Path $root 'uninstall.log'
-  Assert-True (Test-Path $uninstallLog) 'uninstall must write a reviewable log'
+  $rollbackLog = Join-Path $root 'rollback.log'
+  Assert-True (Test-Path $rollbackLog) 'rollback must write a reviewable log'
 
-  $env:MACTEME_FAIL_AFTER_ASSET_WRITE = '1'
+  $env:MACTEME_TEST_FAIL_AFTER_THEME_APPLY = '1'
   $failCode = Invoke-Script -Path $install -TestRoot $root
-  Remove-Item Env:MACTEME_FAIL_AFTER_ASSET_WRITE -ErrorAction SilentlyContinue
+  Remove-Item Env:MACTEME_TEST_FAIL_AFTER_THEME_APPLY -ErrorAction SilentlyContinue
   Assert-True ($failCode -ne 0) 'injected install failure must exit non-zero'
   Assert-True (-not (Test-Path $themeFile)) 'failed install must remove written theme file'
   $rolledBack = Get-Content -Path $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
   Assert-True ($rolledBack.Wallpaper -eq 'before') 'failed install must restore wallpaper'
   Assert-True ($rolledBack.ThemeApplied -eq $false) 'failed install must clear theme state'
 
-  Write-Host 'PASS: install-uninstall CLI seam'
+  Write-Host 'PASS: install-rollback CLI seam'
 }
 finally {
   if (Test-Path $root) { Remove-Item -Path $root -Recurse -Force }

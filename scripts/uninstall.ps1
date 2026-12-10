@@ -1,17 +1,16 @@
 [CmdletBinding()]
 param(
-  [string]$TestRoot,
-  [switch]$NonInteractive
+  [string]$TestRoot
 )
 
 $module = Join-Path $PSScriptRoot '..\src\MacTheme\Installer.psm1'
 Import-Module $module -Force
 
 try {
-  Uninstall-MacTheme -TestRoot $TestRoot
+  Invoke-MacThemeRollback -TestRoot $TestRoot
   exit 0
 }
 catch {
-  Write-Error ("Uninstall failed: " + $_.Exception.Message)
+  Write-Error ("Rollback failed: " + $_.Exception.Message)
   exit 1
 }
