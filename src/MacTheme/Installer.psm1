@@ -1,4 +1,4 @@
-function Get-MacThemeRoot {
+﻿function Get-MacThemeRoot {
   param([string]$TestRoot)
   if ($TestRoot) { return $TestRoot }
   return (Join-Path $env:LOCALAPPDATA 'MacTheme')
@@ -100,10 +100,18 @@ function Get-MacThemeScreenMetrics {
   } catch {
     $scale = 1.0
   }
+  $monitors = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object {
+    [pscustomobject]@{
+      width  = [int]$_.Bounds.Width
+      height = [int]$_.Bounds.Height
+      primary = [bool]$_.Primary
+    }
+  })
   return [pscustomobject]@{
-    Width  = [int]$screen.Bounds.Width
-    Height = [int]$screen.Bounds.Height
-    Scale  = [math]::Round($scale, 2)
+    Width    = [int]$screen.Bounds.Width
+    Height   = [int]$screen.Bounds.Height
+    Scale    = [math]::Round($scale, 2)
+    Monitors = $monitors
   }
 }
 
@@ -158,7 +166,8 @@ function New-MacThemeScreenAdaptation {
     mode     = 'screen-adaptive'
     width    = $metrics.Width
     height   = $metrics.Height
-    scale    = $metrics.Scale
+    scale     = $metrics.Scale
+    monitors  = @($metrics.Monitors)
     wallpaper = $wallpaper
   }
   $layout | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $Root 'layout.json') -Encoding UTF8
@@ -345,6 +354,29 @@ function Set-MacThemeFeature {
   return $features
 }
 
+function Get-MacThemePanelStatus {
+  param([string]$Root)
+  $path = Join-Path $Root 'settings-panel.txt'
+  return [pscustomobject]@{
+    PanelLanguage = 'zh-CN'
+    PanelFile     = $path
+    Exists        = [bool](Test-Path $path)
+  }
+}
+
+function Initialize-MacThemeSettingsPanel {
+  param([string]$Root)
+  $path = Join-Path $Root 'settings-panel.txt'
+  $lines = @(
+    'MacTheme 设置',
+    '自动启动：默认关闭，可在设置中开启。',
+    '功能：Dock、启动台、聚焦搜索、窗口按钮、菜单栏。',
+    '使用设置命令查看状态、切换自启和功能开关。'
+  )
+  $lines | Set-Content -Path $path -Encoding UTF8
+  return @($path)
+}
+
 function Install-MacTheme {
   param([string]$TestRoot)
 
@@ -368,6 +400,9 @@ function Install-MacTheme {
 
     $featureFiles = Initialize-MacThemeFeatures -Root $root
     $createdFiles += $featureFiles
+
+    $panelFiles = Initialize-MacThemeSettingsPanel -Root $root
+    $createdFiles += $panelFiles
 
     $adaptation = New-MacThemeScreenAdaptation -Root $root
     $wallpaper = $adaptation.WallpaperPath
@@ -453,4 +488,4 @@ function Invoke-MacThemeRollback {
   Write-Log -Root $root -Name 'rollback.log' -Message "Rollback completed. TestMode=$testMode"
 }
 
-Export-ModuleMember -Function Install-MacTheme, Invoke-MacThemeRollback, Get-MacThemeSettings, Set-MacThemeAutoStart, Get-MacThemeRoot, Get-MacThemeHelperStatus, Set-MacThemeHelperRunning, Get-MacThemeFeatures, Set-MacThemeFeature
+Export-ModuleMember -Function Install-MacTheme, Invoke-MacThemeRollback, Get-MacThemeSettings, Set-MacThemeAutoStart, Get-MacThemeRoot, Get-MacThemeHelperStatus, Set-MacThemeHelperRunning, Get-MacThemeFeatures, Set-MacThemeFeature, Get-MacThemePanelStatus

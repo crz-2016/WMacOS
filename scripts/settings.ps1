@@ -9,7 +9,8 @@ param(
   [switch]$HelperStatus,
   [switch]$FeatureStatus,
   [string]$EnableFeature,
-  [string]$DisableFeature
+  [string]$DisableFeature,
+  [switch]$PanelStatus
 )
 
 $module = Join-Path $PSScriptRoot '..\src\MacTheme\Installer.psm1'
@@ -32,7 +33,10 @@ try {
   $root = Get-MacThemeRoot -TestRoot $TestRoot
   $testMode = [bool]$TestRoot
 
-  if ($FeatureStatus) {
+  if ($PanelStatus) {
+    $settings = Get-MacThemePanelStatus -Root $root
+  }
+  elseif ($FeatureStatus) {
     $settings = Get-MacThemeFeatures -Root $root
   }
   elseif ($EnableFeature) {
