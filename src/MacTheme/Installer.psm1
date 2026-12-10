@@ -351,7 +351,7 @@ function Write-MacThemeFeatures {
     "WindowControls=$([int][bool]$Features.WindowControls)",
     "MenuBar=$([int][bool]$Features.MenuBar)"
   )
-  $ini | Set-Content -Path (Join-Path $Root 'features.ini') -Encoding UTF8
+  $ini | Set-Content -Path (Join-Path $Root 'features.ini') -Encoding ASCII
 }
 
 function Initialize-MacThemeFeatures {
@@ -446,7 +446,7 @@ function Install-MacTheme {
       'TileWallpaper=0',
       'WallpaperStyle=10'
     )
-    $theme | Set-Content -Path $themeFile -Encoding UTF8
+    $theme | Set-Content -Path $themeFile -Encoding ASCII
     $createdFiles += $themeFile
 
     $assetFiles = Install-MacThemeVisualLayer -Root $root
