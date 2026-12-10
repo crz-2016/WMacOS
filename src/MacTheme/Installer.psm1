@@ -171,6 +171,67 @@ function New-MacThemeScreenAdaptation {
   }
 }
 
+function Get-MacThemeSettings {
+  param([string]$Root)
+  $path = Join-Path $Root 'settings.json'
+  if (Test-Path $path) {
+    return Get-Content -Path $path -Raw -Encoding UTF8 | ConvertFrom-Json
+  }
+  return [pscustomobject]@{ AutoStartEnabled = $false }
+}
+
+function Write-MacThemeSettings {
+  param([string]$Root, [object]$Settings)
+  $Settings | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $Root 'settings.json') -Encoding UTF8
+}
+
+function Initialize-MacThemeSettings {
+  param([string]$Root, [bool]$TestMode)
+
+  $settings = Get-MacThemeSettings -Root $Root
+  $settings.AutoStartEnabled = $false
+  Write-MacThemeSettings -Root $Root -Settings $settings
+
+  $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+  $settingsScript = Join-Path $repo 'scripts/settings.ps1'
+  $rollbackScript = Join-Path $repo 'scripts/uninstall.ps1'
+  $shortcutDir = if ($TestMode) {
+    Join-Path $Root 'start-menu'
+  } else {
+    Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\MacTheme'
+  }
+  New-Item -ItemType Directory -Path $shortcutDir -Force | Out-Null
+
+  $created = @()
+  $targets = @(
+    [pscustomobject]@{ Name = 'settings'; Script = $settingsScript },
+    [pscustomobject]@{ Name = 'rollback'; Script = $rollbackScript }
+  )
+  foreach ($target in $targets) {
+    if ($TestMode) {
+      $path = Join-Path $shortcutDir "$($target.Name).txt"
+      [IO.File]::WriteAllText($path, $target.Script)
+    } else {
+      $path = Join-Path $shortcutDir "$($target.Name).lnk"
+      $shell = New-Object -ComObject WScript.Shell
+      $shortcut = $shell.CreateShortcut($path)
+      $shortcut.TargetPath = 'powershell.exe'
+      $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$($target.Script)`""
+      $shortcut.Save()
+    }
+    $created += $path
+  }
+  return @((Join-Path $Root 'settings.json')) + $created
+}
+
+function Set-MacThemeAutoStart {
+  param([string]$Root, [bool]$Enabled)
+  $settings = Get-MacThemeSettings -Root $Root
+  $settings.AutoStartEnabled = $Enabled
+  Write-MacThemeSettings -Root $Root -Settings $settings
+  return $settings
+}
+
 function Install-MacTheme {
   param([string]$TestRoot)
 
@@ -185,6 +246,9 @@ function Install-MacTheme {
       $original = Get-PersonalizationState -Root $root -TestMode $testMode
       $original | ConvertTo-Json -Depth 4 | Set-Content -Path $snapshot -Encoding UTF8
     }
+
+    $settingFiles = Initialize-MacThemeSettings -Root $root -TestMode $testMode
+    $createdFiles += $settingFiles
 
     $adaptation = New-MacThemeScreenAdaptation -Root $root
     $wallpaper = $adaptation.WallpaperPath
@@ -269,4 +333,4 @@ function Invoke-MacThemeRollback {
   Write-Log -Root $root -Name 'rollback.log' -Message "Rollback completed. TestMode=$testMode"
 }
 
-Export-ModuleMember -Function Install-MacTheme, Invoke-MacThemeRollback
+Export-ModuleMember -Function Install-MacTheme, Invoke-MacThemeRollback, Get-MacThemeSettings, Set-MacThemeAutoStart, Get-MacThemeRoot
