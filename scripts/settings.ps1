@@ -3,7 +3,10 @@ param(
   [string]$TestRoot,
   [switch]$Status,
   [switch]$EnableAutoStart,
-  [switch]$DisableAutoStart
+  [switch]$DisableAutoStart,
+  [switch]$StartHelper,
+  [switch]$StopHelper,
+  [switch]$HelperStatus
 )
 
 $module = Join-Path $PSScriptRoot '..\src\MacTheme\Installer.psm1'
@@ -13,10 +16,25 @@ if ($EnableAutoStart -and $DisableAutoStart) {
   Write-Error 'EnableAutoStart and DisableAutoStart cannot be used together.'
   exit 1
 }
+if ($StartHelper -and $StopHelper) {
+  Write-Error 'StartHelper and StopHelper cannot be used together.'
+  exit 1
+}
 
 try {
   $root = Get-MacThemeRoot -TestRoot $TestRoot
-  if ($EnableAutoStart) {
+  $testMode = [bool]$TestRoot
+
+  if ($StartHelper) {
+    $settings = Set-MacThemeHelperRunning -Root $root -TestMode $testMode -Running $true
+  }
+  elseif ($StopHelper) {
+    $settings = Set-MacThemeHelperRunning -Root $root -TestMode $testMode -Running $false
+  }
+  elseif ($HelperStatus) {
+    $settings = Get-MacThemeHelperStatus -Root $root
+  }
+  elseif ($EnableAutoStart) {
     $settings = Set-MacThemeAutoStart -Root $root -Enabled $true
   }
   elseif ($DisableAutoStart) {
@@ -25,6 +43,7 @@ try {
   else {
     $settings = Get-MacThemeSettings -Root $root
   }
+
   $settings | ConvertTo-Json -Compress -Depth 4
   exit 0
 }

@@ -232,6 +232,63 @@ function Set-MacThemeAutoStart {
   return $settings
 }
 
+function Get-MacThemeHelperStatus {
+  param([string]$Root)
+  $marker = Join-Path $Root 'runtime/running.json'
+  if (Test-Path $marker) {
+    return Get-Content -Path $marker -Raw -Encoding UTF8 | ConvertFrom-Json
+  }
+  return [pscustomobject]@{ Running = $false; ProcessId = 0 }
+}
+
+function Set-MacThemeHelperRunning {
+  param([string]$Root, [bool]$TestMode, [bool]$Running)
+
+  $runtimeDir = Join-Path $Root 'runtime'
+  New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
+  $marker = Join-Path $runtimeDir 'running.json'
+  $helper = Join-Path $runtimeDir 'MacThemeHelper.ahk'
+
+  if (-not $Running) {
+    if (Test-Path $marker) {
+      $current = Get-Content -Path $marker -Raw -Encoding UTF8 | ConvertFrom-Json
+      if (-not $TestMode -and $current.ProcessId -gt 0) {
+        Stop-Process -Id $current.ProcessId -Force -ErrorAction SilentlyContinue
+      }
+    }
+    Remove-Item -Path $marker -Force -ErrorAction SilentlyContinue
+    return Get-MacThemeHelperStatus -Root $Root
+  }
+
+  $processId = 0
+  if (-not $TestMode) {
+    try {
+      $process = Start-Process -FilePath $helper -PassThru -WindowStyle Hidden
+      if ($process) { $processId = $process.Id }
+    } catch {
+      $processId = 0
+    }
+  }
+
+  [pscustomobject]@{ Running = $true; ProcessId = $processId } |
+    ConvertTo-Json -Depth 3 |
+    Set-Content -Path $marker -Encoding UTF8
+  return Get-MacThemeHelperStatus -Root $Root
+}
+
+function Initialize-MacThemeHelperRuntime {
+  param([string]$Root, [bool]$TestMode)
+
+  $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+  $source = Join-Path $repo 'src/runtime/MacThemeHelper.ahk'
+  $runtimeDir = Join-Path $Root 'runtime'
+  New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
+  $destination = Join-Path $runtimeDir 'MacThemeHelper.ahk'
+  Copy-Item -Path $source -Destination $destination -Force
+  Set-MacThemeHelperRunning -Root $Root -TestMode $TestMode -Running $false | Out-Null
+  return @($destination)
+}
+
 function Install-MacTheme {
   param([string]$TestRoot)
 
@@ -249,6 +306,9 @@ function Install-MacTheme {
 
     $settingFiles = Initialize-MacThemeSettings -Root $root -TestMode $testMode
     $createdFiles += $settingFiles
+
+    $helperFiles = Initialize-MacThemeHelperRuntime -Root $root -TestMode $testMode
+    $createdFiles += $helperFiles
 
     $adaptation = New-MacThemeScreenAdaptation -Root $root
     $wallpaper = $adaptation.WallpaperPath
@@ -328,9 +388,10 @@ function Invoke-MacThemeRollback {
   $snapshot = Join-Path $root $manifest.snapshot
   $original = Get-Content -Path $snapshot -Raw -Encoding UTF8 | ConvertFrom-Json
 
+  Set-MacThemeHelperRunning -Root $root -TestMode $testMode -Running $false | Out-Null
   Restore-MacThemePersonalization -Root $root -TestMode $testMode -Original $original
   foreach ($file in $manifest.files) { if (Test-Path $file) { Remove-Item -Path $file -Force } }
   Write-Log -Root $root -Name 'rollback.log' -Message "Rollback completed. TestMode=$testMode"
 }
 
-Export-ModuleMember -Function Install-MacTheme, Invoke-MacThemeRollback, Get-MacThemeSettings, Set-MacThemeAutoStart, Get-MacThemeRoot
+Export-ModuleMember -Function Install-MacTheme, Invoke-MacThemeRollback, Get-MacThemeSettings, Set-MacThemeAutoStart, Get-MacThemeRoot, Get-MacThemeHelperStatus, Set-MacThemeHelperRunning
