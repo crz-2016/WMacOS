@@ -41,9 +41,19 @@ try {
   }
   elseif ($EnableFeature) {
     $settings = Set-MacThemeFeature -Root $root -Name $EnableFeature -Enabled $true
+    $helperBefore = Get-MacThemeHelperStatus -Root $root
+    if ($helperBefore.Running) {
+      Set-MacThemeHelperRunning -Root $root -TestMode $testMode -Running $false | Out-Null
+      Set-MacThemeHelperRunning -Root $root -TestMode $testMode -Running $true | Out-Null
+    }
   }
   elseif ($DisableFeature) {
     $settings = Set-MacThemeFeature -Root $root -Name $DisableFeature -Enabled $false
+    $helperBefore = Get-MacThemeHelperStatus -Root $root
+    if ($helperBefore.Running) {
+      Set-MacThemeHelperRunning -Root $root -TestMode $testMode -Running $false | Out-Null
+      Set-MacThemeHelperRunning -Root $root -TestMode $testMode -Running $true | Out-Null
+    }
   }
   elseif ($StartHelper) {
     $settings = Set-MacThemeHelperRunning -Root $root -TestMode $testMode -Running $true
@@ -55,10 +65,10 @@ try {
     $settings = Get-MacThemeHelperStatus -Root $root
   }
   elseif ($EnableAutoStart) {
-    $settings = Set-MacThemeAutoStart -Root $root -Enabled $true
+    $settings = Set-MacThemeAutoStart -Root $root -TestMode $testMode -Enabled $true
   }
   elseif ($DisableAutoStart) {
-    $settings = Set-MacThemeAutoStart -Root $root -Enabled $false
+    $settings = Set-MacThemeAutoStart -Root $root -TestMode $testMode -Enabled $false
   }
   else {
     $settings = Get-MacThemeSettings -Root $root

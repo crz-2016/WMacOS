@@ -234,10 +234,24 @@ function Initialize-MacThemeSettings {
 }
 
 function Set-MacThemeAutoStart {
-  param([string]$Root, [bool]$Enabled)
+  param([string]$Root, [bool]$TestMode, [bool]$Enabled)
   $settings = Get-MacThemeSettings -Root $Root
   $settings.AutoStartEnabled = $Enabled
   Write-MacThemeSettings -Root $Root -Settings $settings
+
+  if (-not $TestMode) {
+    $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $startScript = Join-Path $repo 'scripts/start.ps1'
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    if ($Enabled) {
+      $command = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$startScript`""
+      New-ItemProperty -Path $runKey -Name MacTheme -Value $command -PropertyType String -Force | Out-Null
+    }
+    else {
+      Remove-ItemProperty -Path $runKey -Name MacTheme -ErrorAction SilentlyContinue
+    }
+  }
+
   return $settings
 }
 
@@ -271,8 +285,12 @@ function Set-MacThemeHelperRunning {
 
   $processId = 0
   if (-not $TestMode) {
+    $runtimeExe = Join-Path $runtimeDir 'autohotkey/AutoHotkey64.exe'
+    if (-not (Test-Path $runtimeExe)) {
+      $runtimeExe = Join-Path $runtimeDir 'autohotkey/AutoHotkey32.exe'
+    }
     try {
-      $process = Start-Process -FilePath $helper -PassThru -WindowStyle Hidden
+      $process = Start-Process -FilePath $runtimeExe -ArgumentList "`"$helper`"" -PassThru -WindowStyle Hidden
       if ($process) { $processId = $process.Id }
     } catch {
       $processId = 0
@@ -290,12 +308,21 @@ function Initialize-MacThemeHelperRuntime {
 
   $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
   $source = Join-Path $repo 'src/runtime/MacThemeHelper.ahk'
+  $zipSource = Join-Path $repo 'assets/runtime/AutoHotkey_2.0.33.zip'
   $runtimeDir = Join-Path $Root 'runtime'
   New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
   $destination = Join-Path $runtimeDir 'MacThemeHelper.ahk'
+  $zipDestination = Join-Path $runtimeDir 'AutoHotkey_2.0.33.zip'
   Copy-Item -Path $source -Destination $destination -Force
+  Copy-Item -Path $zipSource -Destination $zipDestination -Force
+
+  $extractDir = Join-Path $runtimeDir 'autohotkey'
+  if (-not (Test-Path (Join-Path $extractDir 'AutoHotkey64.exe'))) {
+    Expand-Archive -Path $zipDestination -DestinationPath $extractDir -Force
+  }
+
   Set-MacThemeHelperRunning -Root $Root -TestMode $TestMode -Running $false | Out-Null
-  return @($destination)
+  return @($destination, $zipDestination)
 }
 
 function Get-MacThemeFeatures {
@@ -417,10 +444,7 @@ function Install-MacTheme {
       '[Control Panel\Desktop]',
       "Wallpaper=$wallpaper",
       'TileWallpaper=0',
-      'WallpaperStyle=10',
-      '',
-      '[MasterThemeSelector]',
-      'MTSM=DABJDKT'
+      'WallpaperStyle=10'
     )
     $theme | Set-Content -Path $themeFile -Encoding UTF8
     $createdFiles += $themeFile
@@ -448,9 +472,10 @@ function Install-MacTheme {
       version     = 1
       installedAt = (Get-Date).ToString('o')
       root        = $root
-      snapshot    = 'personalization.original.json'
-      files       = @($createdFiles)
-      testMode    = $testMode
+      snapshot     = 'personalization.original.json'
+      files        = @($createdFiles)
+      startupItems = @('runtime/MacThemeHelper.ahk', 'runtime/autohotkey')
+      testMode     = $testMode
     }
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $root 'rollback-manifest.json') -Encoding UTF8
 
@@ -485,6 +510,8 @@ function Invoke-MacThemeRollback {
   Set-MacThemeHelperRunning -Root $root -TestMode $testMode -Running $false | Out-Null
   Restore-MacThemePersonalization -Root $root -TestMode $testMode -Original $original
   foreach ($file in $manifest.files) { if (Test-Path $file) { Remove-Item -Path $file -Force } }
+  $autoDir = Join-Path $root 'runtime/autohotkey'
+  if (Test-Path $autoDir) { Remove-Item -Path $autoDir -Recurse -Force }
   Write-Log -Root $root -Name 'rollback.log' -Message "Rollback completed. TestMode=$testMode"
 }
 

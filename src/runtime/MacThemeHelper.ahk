@@ -1,89 +1,111 @@
 #Persistent
-SysGet, screenWidth, 0
-SysGet, screenHeight, 1
+
 featureFile := A_ScriptDir "\features.ini"
 dockEnabled := IniRead(featureFile, "Features", "Dock", "1")
 launchpadEnabled := IniRead(featureFile, "Features", "Launchpad", "1")
 spotlightEnabled := IniRead(featureFile, "Features", "Spotlight", "1")
 controlsEnabled := IniRead(featureFile, "Features", "WindowControls", "1")
 menuEnabled := IniRead(featureFile, "Features", "MenuBar", "1")
-dockY := screenHeight - 48
-controlsX := screenWidth - 104
 
-Gui, Dock: Color, 1C1C1E
-Gui, Dock: +AlwaysOnTop -Caption +ToolWindow
-Gui, Dock: Add, Button, x8 y6 w90 h28 gLaunchExplorer, Explorer
-Gui, Dock: Add, Button, x106 y6 w90 h28 gOpenSettings, Settings
+dockY := A_ScreenHeight - 48
+controlsX := A_ScreenWidth - 104
+
+dockGui := Gui("+AlwaysOnTop -Caption +ToolWindow", "MacThemeDock")
+dockGui.BackColor := "1C1C1E"
+dockGui.Add("Button", "x8 y6 w90 h28", "Explorer").OnEvent("Click", LaunchExplorer)
+dockGui.Add("Button", "x106 y6 w90 h28", "Settings").OnEvent("Click", OpenSettings)
 if (dockEnabled = "1")
-    Gui, Dock: Show, x0 y%dockY%, MacThemeDock
+    dockGui.Show("x0 y" dockY)
 
-Gui, MenuBar: Color, F5F7FA
-Gui, MenuBar: +AlwaysOnTop -Caption +ToolWindow
-Gui, MenuBar: Add, Text, x12 y8 w160, MacTheme
+menuGui := Gui("+AlwaysOnTop -Caption +ToolWindow", "MacThemeMenuBar")
+menuGui.BackColor := "F5F7FA"
+menuGui.Add("Text", "x12 y8 w160", "MacTheme")
 if (menuEnabled = "1")
-    Gui, MenuBar: Show, x0 y0 w%screenWidth% h30, MacThemeMenuBar
+    menuGui.Show("x0 y0 w" A_ScreenWidth " h30")
 
-Gui, Launchpad: Color, F5F7FA
-Gui, Launchpad: Add, Button, x20 y20 gLaunchExplorer, Explorer
-Gui, Launchpad: Add, Button, x150 y20 gLaunchNotepad, Notepad
-Gui, Launchpad: Add, Button, x280 y20 gLaunchCalculator, Calculator
+launchpadGui := Gui("+ToolWindow", "MacThemeLaunchpad")
+launchpadGui.BackColor := "F5F7FA"
+launchpadGui.Add("Button", "x20 y20", "Explorer").OnEvent("Click", LaunchExplorer)
+launchpadGui.Add("Button", "x150 y20", "Notepad").OnEvent("Click", LaunchNotepad)
+launchpadGui.Add("Button", "x280 y20", "Calculator").OnEvent("Click", LaunchCalculator)
 
-Gui, Spotlight: Color, FFFFFF
-Gui, Spotlight: Add, Edit, x10 y10 w360 h24 vSpotlightQuery
-Gui, Spotlight: Add, Button, x380 y10 gSpotlightRun, Run
+spotlightGui := Gui("+ToolWindow", "MacThemeSpotlight")
+spotlightGui.BackColor := "FFFFFF"
+spotlightEdit := spotlightGui.Add("Edit", "x10 y10 w360 h24")
+spotlightGui.Add("Button", "x380 y10", "Run").OnEvent("Click", SpotlightRun)
 
-Gui, Controls: Color, F5F7FA
-Gui, Controls: +AlwaysOnTop -Caption +ToolWindow
-Gui, Controls: Add, Button, x4 y4 w28 h24 gCloseActiveWindow, x
-Gui, Controls: Add, Button, x36 y4 w28 h24 gMinimizeActiveWindow, -
-Gui, Controls: Add, Button, x68 y4 w28 h24 gMaximizeActiveWindow, +
+controlsGui := Gui("+AlwaysOnTop -Caption +ToolWindow", "MacThemeWindowControls")
+controlsGui.BackColor := "F5F7FA"
+controlsGui.Add("Button", "x4 y4 w28 h24", "x").OnEvent("Click", CloseTarget)
+controlsGui.Add("Button", "x36 y4 w28 h24", "-").OnEvent("Click", MinimizeTarget)
+controlsGui.Add("Button", "x68 y4 w28 h24", "+").OnEvent("Click", MaximizeTarget)
 if (controlsEnabled = "1")
-    Gui, Controls: Show, x%controlsX% y0, MacThemeWindowControls
+    controlsGui.Show("x" controlsX " y0")
 
-~#l::
-if (launchpadEnabled = "1")
-    Gui, Launchpad: Show, Center, MacThemeLaunchpad
-return
+owned := Map()
+owned.Set(dockGui.Hwnd, 1)
+owned.Set(menuGui.Hwnd, 1)
+owned.Set(launchpadGui.Hwnd, 1)
+owned.Set(spotlightGui.Hwnd, 1)
+owned.Set(controlsGui.Hwnd, 1)
+targetHwnd := 0
 
-~#Space::
-if (spotlightEnabled = "1")
-    Gui, Spotlight: Show, Center, MacThemeSpotlight
-return
+SetTimer(UpdateTarget, 200)
 
-LaunchExplorer:
-Run, explorer.exe
-return
+UpdateTarget() {
+    global targetHwnd, owned
+    hwnd := WinGetID("A")
+    if (hwnd && !owned.Has(hwnd))
+        targetHwnd := hwnd
+}
 
-LaunchNotepad:
-Run, notepad.exe
-return
+^!l:: {
+    if (launchpadEnabled = "1")
+        launchpadGui.Show("Center")
+}
 
-LaunchCalculator:
-Run, calc.exe
-return
+^!Space:: {
+    if (spotlightEnabled = "1")
+        spotlightGui.Show("Center")
+}
 
-OpenSettings:
-Run, powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%A_ScriptDir%\..\scripts\settings.ps1"
-return
+LaunchExplorer(*) {
+    Run("explorer.exe")
+}
 
-SpotlightRun:
-Gui, Spotlight: Submit, NoHide
-Run, %spotlightQuery%
-Gui, Spotlight: Hide
-return
+LaunchNotepad(*) {
+    Run("notepad.exe")
+}
 
-CloseActiveWindow:
-WinClose, A
-return
+LaunchCalculator(*) {
+    Run("calc.exe")
+}
 
-MinimizeActiveWindow:
-WinMinimize, A
-return
+OpenSettings(*) {
+    Run("powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"" A_ScriptDir "\..\scripts\settings.ps1`"")
+}
 
-MaximizeActiveWindow:
-WinMaximize, A
-return
+SpotlightRun(*) {
+    global spotlightEdit, spotlightGui
+    if (spotlightEdit.Value != "")
+        Run(spotlightEdit.Value)
+    spotlightGui.Hide()
+}
 
-GuiClose:
-ExitApp
-return
+CloseTarget(*) {
+    global targetHwnd
+    if (targetHwnd != 0)
+        WinClose("ahk_id " targetHwnd)
+}
+
+MinimizeTarget(*) {
+    global targetHwnd
+    if (targetHwnd != 0)
+        WinMinimize("ahk_id " targetHwnd)
+}
+
+MaximizeTarget(*) {
+    global targetHwnd
+    if (targetHwnd != 0)
+        WinMaximize("ahk_id " targetHwnd)
+}
