@@ -14,6 +14,9 @@ param(
 )
 
 $module = Join-Path $PSScriptRoot '..\src\MacTheme\Installer.psm1'
+if (-not (Test-Path $module)) {
+  $module = Join-Path $PSScriptRoot 'src\MacTheme\Installer.psm1'
+}
 Import-Module $module -Force
 
 if ($EnableAutoStart -and $DisableAutoStart) {
