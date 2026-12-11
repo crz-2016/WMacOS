@@ -9,6 +9,18 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not $TestsPath) { $TestsPath = Join-Path $repo 'tests' }
 
+$trackedIgnored = @(
+  git -C $repo ls-files -ci --exclude-standard 2>$null |
+    Where-Object { $_ -notmatch '^(\.agents/|\.tmp-)' }
+)
+if ($trackedIgnored.Count -gt 0) {
+  Write-Output 'FAIL ignored files are tracked:'
+  $trackedIgnored | ForEach-Object { Write-Output "     $_" }
+  Write-Output 'Checks: 0 passed, 1 failed'
+  exit 1
+}
+Write-Output 'PASS ignored-file guard'
+
 $tests = @(
   Get-ChildItem -LiteralPath $TestsPath -Filter $Filter -Recurse |
     Where-Object { $_.Name -ne 'package.tests.ps1' } |
