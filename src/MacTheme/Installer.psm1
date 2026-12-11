@@ -10,6 +10,19 @@ function Write-Log {
   Add-Content -Path (Join-Path $Root $Name) -Value $line -Encoding UTF8
 }
 
+function Get-MacThemeAccentSettings {
+  return [pscustomobject]@{
+    ColorPrevalence   = 0
+    AccentColor       = 0xFFFF7A00
+    ColorizationColor = 0xC4E7E5E3
+  }
+}
+
+function ConvertTo-Dword {
+  param([uint32]$Value)
+  return [BitConverter]::ToInt32([BitConverter]::GetBytes($Value), 0)
+}
+
 function Get-PersonalizationState {
   param([string]$Root, [bool]$TestMode)
   if ($TestMode) {
@@ -17,14 +30,18 @@ function Get-PersonalizationState {
     if (Test-Path $snapshot) {
       return Get-Content -Path $snapshot -Raw -Encoding UTF8 | ConvertFrom-Json
     }
-    return [pscustomobject]@{ Wallpaper = ''; WallpaperStyle = '10'; TileWallpaper = '0' }
+    return [pscustomobject]@{ Wallpaper = ''; WallpaperStyle = '10'; TileWallpaper = '0'; ColorPrevalence = 0; AccentColor = 0; ColorizationColor = 0 }
   }
 
   $desktop = Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -ErrorAction SilentlyContinue
+  $dwm = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\DWM' -ErrorAction SilentlyContinue
   return [pscustomobject]@{
-    Wallpaper      = if ($desktop.WallPaper) { $desktop.WallPaper } else { '' }
-    WallpaperStyle = if ($desktop.WallpaperStyle) { $desktop.WallpaperStyle } else { '10' }
-    TileWallpaper  = if ($desktop.TileWallpaper) { $desktop.TileWallpaper } else { '0' }
+    Wallpaper         = if ($desktop.WallPaper) { $desktop.WallPaper } else { '' }
+    WallpaperStyle    = if ($desktop.WallpaperStyle) { $desktop.WallpaperStyle } else { '10' }
+    TileWallpaper     = if ($desktop.TileWallpaper) { $desktop.TileWallpaper } else { '0' }
+    ColorPrevalence   = if ($null -ne $dwm.ColorPrevalence) { [int]$dwm.ColorPrevalence } else { 0 }
+    AccentColor       = if ($null -ne $dwm.AccentColor) { [uint32]([int]$dwm.AccentColor -band 0xFFFFFFFFL) } else { 0 }
+    ColorizationColor = if ($null -ne $dwm.ColorizationColor) { [uint32]([int]$dwm.ColorizationColor -band 0xFFFFFFFFL) } else { 0 }
   }
 }
 
@@ -32,10 +49,13 @@ function Set-PersonalizationState {
   param([string]$Root, [bool]$TestMode, [object]$State)
   $stateFile = Join-Path $Root 'personalization.current.json'
   $payload = [pscustomobject]@{
-    Wallpaper      = [string]$State.Wallpaper
-    WallpaperStyle = [string]$State.WallpaperStyle
-    TileWallpaper  = [string]$State.TileWallpaper
-    ThemeApplied   = [bool]$State.ThemeApplied
+    Wallpaper         = [string]$State.Wallpaper
+    WallpaperStyle    = [string]$State.WallpaperStyle
+    TileWallpaper     = [string]$State.TileWallpaper
+    ThemeApplied      = [bool]$State.ThemeApplied
+    ColorPrevalence   = [int]$State.ColorPrevalence
+    AccentColor       = [uint32]$State.AccentColor
+    ColorizationColor = [uint32]$State.ColorizationColor
   }
   $payload | ConvertTo-Json -Depth 4 | Set-Content -Path $stateFile -Encoding UTF8
 
@@ -44,6 +64,12 @@ function Set-PersonalizationState {
     New-ItemProperty -Path $desktop -Name WallPaper -Value $payload.Wallpaper -PropertyType String -Force | Out-Null
     New-ItemProperty -Path $desktop -Name WallpaperStyle -Value $payload.WallpaperStyle -PropertyType String -Force | Out-Null
     New-ItemProperty -Path $desktop -Name TileWallpaper -Value $payload.TileWallpaper -PropertyType String -Force | Out-Null
+
+    $dwm = 'HKCU:\Software\Microsoft\Windows\DWM'
+    New-ItemProperty -Path $dwm -Name ColorPrevalence -Value ([int]$payload.ColorPrevalence) -PropertyType DWord -Force | Out-Null
+    New-ItemProperty -Path $dwm -Name AccentColor -Value (ConvertTo-Dword $payload.AccentColor) -PropertyType DWord -Force | Out-Null
+    New-ItemProperty -Path $dwm -Name ColorizationColor -Value (ConvertTo-Dword $payload.ColorizationColor) -PropertyType DWord -Force | Out-Null
+
     try {
       & rundll32.exe user32.dll,UpdatePerUserSystemParameters 2>$null | Out-Null
     } catch {
@@ -55,10 +81,13 @@ function Set-PersonalizationState {
 function Restore-MacThemePersonalization {
   param([string]$Root, [bool]$TestMode, [object]$Original)
   $restored = [pscustomobject]@{
-    Wallpaper      = $Original.Wallpaper
-    WallpaperStyle = $Original.WallpaperStyle
-    TileWallpaper  = $Original.TileWallpaper
-    ThemeApplied   = $false
+    Wallpaper         = $Original.Wallpaper
+    WallpaperStyle    = $Original.WallpaperStyle
+    TileWallpaper     = $Original.TileWallpaper
+    ThemeApplied      = $false
+    ColorPrevalence   = $Original.ColorPrevalence
+    AccentColor       = $Original.AccentColor
+    ColorizationColor = $Original.ColorizationColor
   }
   Set-PersonalizationState -Root $Root -TestMode $TestMode -State $restored
 }
@@ -490,11 +519,15 @@ function Install-MacTheme {
     $assetFiles = Install-MacThemeVisualLayer -Root $root
     $createdFiles += $assetFiles
 
+    $accent = Get-MacThemeAccentSettings
     $applied = [pscustomobject]@{
-      Wallpaper      = $wallpaper
-      WallpaperStyle = '10'
-      TileWallpaper  = '0'
-      ThemeApplied   = $true
+      Wallpaper         = $wallpaper
+      WallpaperStyle    = '10'
+      TileWallpaper     = '0'
+      ThemeApplied      = $true
+      ColorPrevalence   = $accent.ColorPrevalence
+      AccentColor       = $accent.AccentColor
+      ColorizationColor = $accent.ColorizationColor
     }
     Set-PersonalizationState -Root $root -TestMode $testMode -State $applied
 
@@ -553,4 +586,4 @@ function Invoke-MacThemeRollback {
   Write-Log -Root $root -Name 'rollback.log' -Message "Rollback completed. TestMode=$testMode"
 }
 
-Export-ModuleMember -Function Install-MacTheme, Invoke-MacThemeRollback, Get-MacThemeSettings, Set-MacThemeAutoStart, Get-MacThemeRoot, Get-MacThemeHelperStatus, Set-MacThemeHelperRunning, Get-MacThemeFeatures, Set-MacThemeFeature, Get-MacThemePanelStatus
+Export-ModuleMember -Function Install-MacTheme, Invoke-MacThemeRollback, Get-MacThemeSettings, Set-MacThemeAutoStart, Get-MacThemeRoot, Get-MacThemeHelperStatus, Set-MacThemeHelperRunning, Get-MacThemeFeatures, Set-MacThemeFeature, Get-MacThemePanelStatus, Get-MacThemeAccentSettings

@@ -9,20 +9,23 @@ dockY := A_ScreenHeight - 48
 controlsX := A_ScreenWidth - 104
 
 dockGui := Gui("+AlwaysOnTop -Caption +ToolWindow", "MacThemeDock")
-dockGui.BackColor := "1C1C1E"
+dockGui.BackColor := "EDE8E8"
 dockGui.Add("Button", "x8 y6 w90 h28", "Explorer").OnEvent("Click", LaunchExplorer)
 dockGui.Add("Button", "x106 y6 w90 h28", "Settings").OnEvent("Click", OpenSettings)
-if (dockEnabled = "1")
+if (dockEnabled = "1") {
     dockGui.Show("x0 y" dockY)
+    SetWindowRounding(dockGui.Hwnd, 14)
+}
 
 menuGui := Gui("+AlwaysOnTop -Caption +ToolWindow", "MacThemeMenuBar")
-menuGui.BackColor := "F5F7FA"
+menuGui.BackColor := "F7F5F5"
 menuGui.Add("Text", "x12 y8 w160", "MacTheme")
+menuGui.Add("Text", "x" (A_ScreenWidth - 150) " y8 w130 Right", "MacTheme")
 if (menuEnabled = "1")
     menuGui.Show("x0 y0 w" A_ScreenWidth " h30")
 
 launchpadGui := Gui("+ToolWindow", "MacThemeLaunchpad")
-launchpadGui.BackColor := "F5F7FA"
+launchpadGui.BackColor := "F7F5F5"
 launchpadGui.Add("Button", "x20 y20", "Explorer").OnEvent("Click", LaunchExplorer)
 launchpadGui.Add("Button", "x150 y20", "Notepad").OnEvent("Click", LaunchNotepad)
 launchpadGui.Add("Button", "x280 y20", "Calculator").OnEvent("Click", LaunchCalculator)
@@ -33,7 +36,7 @@ spotlightEdit := spotlightGui.Add("Edit", "x10 y10 w360 h24")
 spotlightGui.Add("Button", "x380 y10", "Run").OnEvent("Click", SpotlightRun)
 
 controlsGui := Gui("+AlwaysOnTop -Caption +ToolWindow", "MacThemeWindowControls")
-controlsGui.BackColor := "F5F7FA"
+controlsGui.BackColor := "F7F5F5"
 controlsGui.Add("Button", "x4 y4 w28 h24", "x").OnEvent("Click", CloseTarget)
 controlsGui.Add("Button", "x36 y4 w28 h24", "-").OnEvent("Click", MinimizeTarget)
 controlsGui.Add("Button", "x68 y4 w28 h24", "+").OnEvent("Click", MaximizeTarget)
@@ -110,4 +113,11 @@ MaximizeTarget(*) {
     global targetHwnd
     if (targetHwnd != 0)
         WinMaximize("ahk_id " targetHwnd)
+}
+
+SetWindowRounding(hwnd, radius) {
+    WinGetPos(&x, &y, &w, &h, "ahk_id " hwnd)
+    region := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", w, "Int", h, "Int", radius, "Int", radius, "Ptr")
+    if (region)
+        DllCall("SetWindowRgn", "Ptr", hwnd, "Ptr", region, "Int", true)
 }
