@@ -7,7 +7,8 @@ function Get-HighFidCapabilityCatalog {
     [pscustomobject][ordered]@{ Name = 'Spotlight'; Risk = 'low'; Role = 'visual'; Dependencies = @('RainmeterRuntime'); RelatedTools = @('Rainmeter') }
     [pscustomobject][ordered]@{ Name = 'TaskbarTransparency'; Risk = 'low'; Role = 'visual'; Dependencies = @('TranslucentTBRuntime'); RelatedTools = @('TranslucentTB') }
     [pscustomobject][ordered]@{ Name = 'ShellMods'; Risk = 'high'; Role = 'shell-integration'; Dependencies = @('WindhawkRuntime'); RelatedTools = @('Windhawk') }
-    [pscustomobject][ordered]@{ Name = 'Helper'; Risk = 'low'; Role = 'interaction-assist'; Dependencies = @('RainmeterRuntime'); RelatedTools = @('Rainmeter') }
+    [pscustomobject][ordered]@{ Name = 'WindowControls'; Risk = 'low'; Role = 'visual'; Dependencies = @(); RelatedTools = @() }
+    [pscustomobject][ordered]@{ Name = 'Helper'; Risk = 'low'; Role = 'interaction-assist'; Dependencies = @('RainmeterRuntime', 'AutoHotkeyRuntime'); RelatedTools = @('Rainmeter', 'AutoHotkey') }
   )
 }
 
@@ -16,6 +17,29 @@ function Get-HighFidCapability {
   $match = @(Get-HighFidCapabilityCatalog | Where-Object { $_.Name -eq $Name })
   if ($match.Count -ne 1) { throw "Unknown capability: $Name" }
   return $match[0]
+}
+
+function Resolve-HighFidCapabilityOrder {
+  param([object[]]$Capabilities)
+  $ordered = [System.Collections.Generic.List[object]]::new()
+  $visited = [System.Collections.Generic.HashSet[string]]::new()
+  $visiting = [System.Collections.Generic.HashSet[string]]::new()
+
+  function Visit-Capability {
+    param([object]$Capability)
+    if ($visited.Contains($Capability.Name)) { return }
+    if (-not $visiting.Add($Capability.Name)) { throw "Circular capability dependency at $($Capability.Name)." }
+    foreach ($dependency in $Capability.Dependencies) {
+      $provider = @($Capabilities | Where-Object { $_.Name -eq $dependency })
+      if ($provider.Count -eq 1) { Visit-Capability -Capability $provider[0] }
+    }
+    $visiting.Remove($Capability.Name) | Out-Null
+    $visited.Add($Capability.Name) | Out-Null
+    $ordered.Add($Capability)
+  }
+
+  foreach ($capability in $Capabilities) { Visit-Capability -Capability $capability }
+  return @($ordered)
 }
 
 function Get-HighFidCapabilityRoot {
@@ -46,6 +70,7 @@ function Get-HighFidRuntimeToolName {
     'RainmeterRuntime' { return 'Rainmeter' }
     'TranslucentTBRuntime' { return 'TranslucentTB' }
     'WindhawkRuntime' { return 'Windhawk' }
+    'AutoHotkeyRuntime' { return 'AutoHotkey' }
     default { return $RuntimeName }
   }
 }
@@ -188,6 +213,7 @@ function Get-HighFidCapabilityStatus {
     root             = $root
     generatedAt      = (Get-Date).ToUniversalTime().ToString('o')
     capabilities     = $capabilities
+    executionOrder   = @(Resolve-HighFidCapabilityOrder -Capabilities @(Get-HighFidCapabilityCatalog) | ForEach-Object { $_.Name })
     tools            = $toolState
     rollbackManifest = $rollbackManifest
     residue          = [pscustomobject]$residue
@@ -317,13 +343,14 @@ function Set-HighFidCapabilityEffect {
 }
 
 function Install-HighFidCapability {
-  param([string]$Root, [object]$Capability, [string[]]$PreExistingTools = @())
+  param([string]$Root, [object]$Capability, [string[]]$PreExistingTools = @(), [switch]$SimulateFailure)
   Initialize-HighFidCapabilityManifest -Root $Root | Out-Null
   foreach ($dependency in $Capability.Dependencies) {
     $toolName = Get-HighFidRuntimeToolName -RuntimeName $dependency
     $origin = if ($PreExistingTools -contains $toolName) { 'pre-existing' } else { 'mac-theme' }
     Set-HighFidCapabilityRuntime -Root $Root -Name $dependency -Available $true -Origin $origin
   }
+  if ($SimulateFailure) { throw "Simulated failure while installing $($Capability.Name)." }
   Save-HighFidCapabilityRollback -Root $Root -Capability $Capability
   Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'installed' -Reason 'installed'
 }
@@ -332,24 +359,41 @@ function Get-HighFidCapabilityTransactionSnapshot {
   param([string]$Root, [string]$Name)
   $statePath = Get-HighFidCapabilityStatePath -Root $Root -Name $Name
   $manifestPath = Get-HighFidCapabilityManifestPath -Root $Root
+  $effectPath = Join-Path $Root (Join-Path 'capabilities' (Join-Path 'effects' ($Name + '.json')))
+  $residuePath = Join-Path $Root (Join-Path 'capabilities' (Join-Path 'residue' ($Name + '.json')))
+  $personalizationPath = Join-Path $Root 'personalization.current.json'
   return [pscustomobject][ordered]@{
-    name             = $Name
-    statePathExists  = (Test-Path -LiteralPath $statePath)
-    state            = (Read-HighFidJsonFile -Path $statePath)
+    name               = $Name
+    statePathExists    = (Test-Path -LiteralPath $statePath)
+    state              = (Read-HighFidJsonFile -Path $statePath)
     manifestPathExists = (Test-Path -LiteralPath $manifestPath)
-    runtimes         = (Read-HighFidJsonFile -Path $manifestPath).runtimes
+    runtimes           = (Read-HighFidJsonFile -Path $manifestPath).runtimes
+    effectPathExists   = (Test-Path -LiteralPath $effectPath)
+    effect             = (Read-HighFidJsonFile -Path $effectPath)
+    residuePathExists  = (Test-Path -LiteralPath $residuePath)
+    residue            = (Read-HighFidJsonFile -Path $residuePath)
+    personalPathExists = (Test-Path -LiteralPath $personalizationPath)
+    personalization    = (Read-HighFidJsonFile -Path $personalizationPath)
+  }
+}
+
+function Restore-HighFidJsonPath {
+  param([string]$Path, [bool]$Existed, [object]$Value)
+  if ($Existed -and $null -ne $Value) {
+    Write-HighFidJsonFile -Path $Path -Value $Value
+  }
+  elseif (Test-Path -LiteralPath $Path) {
+    Remove-Item -LiteralPath $Path -Force
   }
 }
 
 function Restore-HighFidCapabilityTransactionSnapshot {
   param([string]$Root, [object]$Snapshot)
   $statePath = Get-HighFidCapabilityStatePath -Root $Root -Name $Snapshot.name
-  if ($Snapshot.statePathExists -and $null -ne $Snapshot.state) {
-    Write-HighFidJsonFile -Path $statePath -Value $Snapshot.state
-  }
-  elseif (Test-Path -LiteralPath $statePath) {
-    Remove-Item -LiteralPath $statePath -Force
-  }
+  Restore-HighFidJsonPath -Path $statePath -Existed ([bool]$Snapshot.statePathExists) -Value $Snapshot.state
+  Restore-HighFidJsonPath -Path (Join-Path $Root (Join-Path 'capabilities' (Join-Path 'effects' ($Snapshot.name + '.json')))) -Existed ([bool]$Snapshot.effectPathExists) -Value $Snapshot.effect
+  Restore-HighFidJsonPath -Path (Join-Path $Root (Join-Path 'capabilities' (Join-Path 'residue' ($Snapshot.name + '.json')))) -Existed ([bool]$Snapshot.residuePathExists) -Value $Snapshot.residue
+  Restore-HighFidJsonPath -Path (Join-Path $Root 'personalization.current.json') -Existed ([bool]$Snapshot.personalPathExists) -Value $Snapshot.personalization
 
   $manifestPath = Get-HighFidCapabilityManifestPath -Root $Root
   if (-not $Snapshot.manifestPathExists) {
@@ -377,13 +421,15 @@ function Enable-HighFidCapability {
 }
 
 function Disable-HighFidCapability {
-  param([string]$Root, [object]$Capability)
+  param([string]$Root, [object]$Capability, [switch]$SimulateFailure)
+  if ($SimulateFailure) { throw "Simulated failure while disabling $($Capability.Name)." }
   Set-HighFidCapabilityEffect -Root $Root -Capability $Capability -Enabled $false
   Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'disabled' -Reason 'disabled-by-user'
 }
 
 function Uninstall-HighFidCapability {
-  param([string]$Root, [object]$Capability)
+  param([string]$Root, [object]$Capability, [switch]$SimulateFailure)
+  if ($SimulateFailure) { throw "Simulated failure while uninstalling $($Capability.Name)." }
   Restore-HighFidCapabilityRollback -Root $Root -Capability $Capability
   Set-HighFidCapabilityEffect -Root $Root -Capability $Capability -Enabled $false
   $effectPath = Join-Path $Root (Join-Path 'capabilities' (Join-Path 'effects' ($Capability.Name + '.json')))
@@ -399,4 +445,4 @@ function Uninstall-HighFidCapability {
   }
 }
 
-Export-ModuleMember -Function Get-HighFidCapabilityCatalog, Get-HighFidCapability, Get-HighFidCapabilityRoot, Get-HighFidCapabilityStatePath, Get-HighFidCapabilityManifestPath, Read-HighFidJsonFile, Write-HighFidJsonFile, Get-HighFidCapabilityStatus, Initialize-HighFidCapabilityManifest, Set-HighFidCapabilityRuntime, Test-HighFidRuntimeInUse, Get-HighFidRuntimeInfo, Get-HighFidCapabilityTransactionSnapshot, Restore-HighFidCapabilityTransactionSnapshot, Set-HighFidCapabilityState, Save-HighFidCapabilityRollback, Restore-HighFidCapabilityRollback, Set-HighFidSystemAssetsApplied, Set-HighFidCapabilityEffect, Install-HighFidCapability, Enable-HighFidCapability, Disable-HighFidCapability, Uninstall-HighFidCapability
+Export-ModuleMember -Function Get-HighFidCapabilityCatalog, Get-HighFidCapability, Resolve-HighFidCapabilityOrder, Get-HighFidCapabilityRoot, Get-HighFidCapabilityStatePath, Get-HighFidCapabilityManifestPath, Read-HighFidJsonFile, Write-HighFidJsonFile, Get-HighFidCapabilityStatus, Initialize-HighFidCapabilityManifest, Set-HighFidCapabilityRuntime, Test-HighFidRuntimeInUse, Get-HighFidRuntimeInfo, Get-HighFidCapabilityTransactionSnapshot, Restore-HighFidCapabilityTransactionSnapshot, Set-HighFidCapabilityState, Save-HighFidCapabilityRollback, Restore-HighFidCapabilityRollback, Set-HighFidSystemAssetsApplied, Set-HighFidCapabilityEffect, Install-HighFidCapability, Enable-HighFidCapability, Disable-HighFidCapability, Uninstall-HighFidCapability
