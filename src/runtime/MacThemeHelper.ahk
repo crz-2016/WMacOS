@@ -99,20 +99,35 @@ SpotlightRun(*) {
 
 CloseTarget(*) {
     global targetHwnd
-    if (targetHwnd != 0)
-        WinClose("ahk_id " targetHwnd)
+    if (targetHwnd != 0 && WinExist("ahk_id " targetHwnd)) {
+        try {
+            WinClose("ahk_id " targetHwnd)
+        } catch {
+            targetHwnd := 0
+        }
+    }
 }
 
 MinimizeTarget(*) {
     global targetHwnd
-    if (targetHwnd != 0)
-        WinMinimize("ahk_id " targetHwnd)
+    if (targetHwnd != 0 && WinExist("ahk_id " targetHwnd)) {
+        try {
+            WinMinimize("ahk_id " targetHwnd)
+        } catch {
+            targetHwnd := 0
+        }
+    }
 }
 
 MaximizeTarget(*) {
     global targetHwnd
-    if (targetHwnd != 0)
-        WinMaximize("ahk_id " targetHwnd)
+    if (targetHwnd != 0 && WinExist("ahk_id " targetHwnd)) {
+        try {
+            WinMaximize("ahk_id " targetHwnd)
+        } catch {
+            targetHwnd := 0
+        }
+    }
 }
 
 SetWindowRounding(hwnd, radius) {
