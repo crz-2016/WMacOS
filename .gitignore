@@ -2,3 +2,4 @@
 skills-lock.json
 .tmp-*/
 dist/
+.worktrees/
