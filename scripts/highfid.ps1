@@ -8,6 +8,7 @@ param(
   [switch]$ConfirmHighRisk,
   [switch]$SimulateNoAdmin,
   [switch]$SimulateFailure,
+  [string]$SimulateFailureComponent,
   [switch]$Help
 )
 
@@ -15,8 +16,6 @@ $ErrorActionPreference = 'Stop'
 
 $module = Join-Path $PSScriptRoot '..\src\HighFid\Capability.psm1'
 Import-Module $module -Force
-
-$transactions = @()
 
 function Show-HighFidCliHelp {
   @'
@@ -63,47 +62,59 @@ try {
   }
 
   $root = Get-HighFidCapabilityRoot -TestRoot $TestRoot
-  $targets = if ($Component) { @(Get-HighFidCapability -Name $Component) } else { @(Get-HighFidCapabilityCatalog) }
-  $mutating = $Command -in @('install', 'enable', 'uninstall')
-  $highRisk = @($targets | Where-Object { $_.Risk -eq 'high' })
+  $catalog = @(Get-HighFidCapabilityCatalog)
+  $targets = if ($Component) { @(Get-HighFidCapability -Name $Component) } else { $catalog }
+  $requiresGate = $Command -in @('install', 'enable', 'uninstall')
+  $highRiskTargets = @($targets | Where-Object { $_.Risk -eq 'high' })
 
-  if ($mutating -and $highRisk.Count -gt 0 -and -not $ConfirmHighRisk) {
-    if ($Component) {
-      throw "High-risk capability $($highRisk[0].Name) requires --confirm-high-risk (-ConfirmHighRisk)."
+  if ($requiresGate -and $highRiskTargets.Count -gt 0 -and -not $ConfirmHighRisk) {
+    if ($Command -in @('install', 'enable')) {
+      $targets = @($targets | Where-Object { $_.Risk -ne 'high' })
     }
-    $targets = @($targets | Where-Object { $_.Risk -ne 'high' })
-  }
-
-  if ($mutating -and $ConfirmHighRisk) {
-    foreach ($capability in $highRisk) {
-      $transactions += Get-HighFidCapabilityTransactionSnapshot -Root $root -Name $capability.Name
+    else {
+      throw "High-risk capability $($highRiskTargets[0].Name) requires --confirm-high-risk (-ConfirmHighRisk)."
     }
   }
 
-  foreach ($capability in $targets) {
-    switch ($Command) {
-      'install' {
-        Install-HighFidCapability -Root $root -Capability $capability -PreExistingTools $PreExistingTool
-      }
-      'enable' {
-        Enable-HighFidCapability -Root $root -Capability $capability -PreExistingTools $PreExistingTool -SimulateFailure:$SimulateFailure
-      }
-      'disable' {
-        Disable-HighFidCapability -Root $root -Capability $capability
-      }
-      'uninstall' {
-        Uninstall-HighFidCapability -Root $root -Capability $capability
+  $orderedTargets = @(Resolve-HighFidCapabilityOrder -Capabilities $targets)
+  $failures = @()
+
+  foreach ($capability in $orderedTargets) {
+    $snapshot = if ($requiresGate) { Get-HighFidCapabilityTransactionSnapshot -Root $root -Name $capability.Name } else { $null }
+    $simulate = $SimulateFailure -or $SimulateFailureComponent -eq $capability.Name
+    try {
+      switch ($Command) {
+        'install' {
+          Install-HighFidCapability -Root $root -Capability $capability -PreExistingTools $PreExistingTool -SimulateFailure:$simulate
+        }
+        'enable' {
+          Enable-HighFidCapability -Root $root -Capability $capability -PreExistingTools $PreExistingTool -SimulateFailure:$simulate
+        }
+        'disable' {
+          Disable-HighFidCapability -Root $root -Capability $capability -SimulateFailure:$simulate
+        }
+        'uninstall' {
+          Uninstall-HighFidCapability -Root $root -Capability $capability -SimulateFailure:$simulate
+        }
       }
     }
+    catch {
+      $critical = $capability.Risk -eq 'high' -or $capability.Name -eq 'SystemAssets'
+      if ($critical) {
+        if ($null -ne $snapshot) { Restore-HighFidCapabilityTransactionSnapshot -Root $root -Snapshot $snapshot }
+        throw
+      }
+      Set-HighFidCapabilityState -Root $root -Name $capability.Name -State 'unavailable' -Reason ("failed: " + $_.Exception.Message)
+      $failures += "$($capability.Name): $($_.Exception.Message)"
+    }
+  }
+
+  if ($failures.Count -gt 0) {
+    throw ("Low-risk component failures: " + ($failures -join '; '))
   }
   exit 0
 }
 catch {
-  if ($root) {
-    foreach ($transaction in $transactions) {
-      Restore-HighFidCapabilityTransactionSnapshot -Root $root -Snapshot $transaction
-    }
-  }
   Write-Error ("High-fidelity CLI failed: " + $_.Exception.Message)
   exit 1
 }
