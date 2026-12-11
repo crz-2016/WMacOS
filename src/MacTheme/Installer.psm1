@@ -19,8 +19,12 @@ function Get-MacThemeAccentSettings {
 }
 
 function ConvertTo-Dword {
-  param([uint32]$Value)
-  return [BitConverter]::ToInt32([BitConverter]::GetBytes($Value), 0)
+  param([long]$Value)
+  if ($Value -lt 0) { return [int]$Value }
+  if ($Value -gt [int]::MaxValue) {
+    return [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$Value), 0)
+  }
+  return [int]$Value
 }
 
 function Get-PersonalizationState {
@@ -54,8 +58,8 @@ function Set-PersonalizationState {
     TileWallpaper     = [string]$State.TileWallpaper
     ThemeApplied      = [bool]$State.ThemeApplied
     ColorPrevalence   = [int]$State.ColorPrevalence
-    AccentColor       = [uint32]$State.AccentColor
-    ColorizationColor = [uint32]$State.ColorizationColor
+    AccentColor       = [long]$State.AccentColor
+    ColorizationColor = [long]$State.ColorizationColor
   }
   $payload | ConvertTo-Json -Depth 4 | Set-Content -Path $stateFile -Encoding UTF8
 
