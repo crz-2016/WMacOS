@@ -1,0 +1,21 @@
+﻿## helper-runtime.tests.ps1
+PASS: helper runtime seam
+
+## install-uninstall.tests.ps1
+PASS: install-rollback CLI seam
+
+## interaction-features.tests.ps1
+PASS: interaction feature seam
+
+## multi-monitor-panel.tests.ps1
+PASS: multi-monitor and panel seam
+
+## screen-adaptation.tests.ps1
+PASS: screen adaptation seam
+
+## settings.tests.ps1
+PASS: settings seam
+
+## visual-layer.tests.ps1
+PASS: visual layer asset seam
+
