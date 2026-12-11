@@ -48,7 +48,10 @@ function Get-HighFidRelatedTools {
     switch ($key) {
       'SystemAssetsSnapshot' { $tools[$key] = (Test-Path -LiteralPath (Join-Path $Root 'system-assets.original.json')) }
       'PersonalizationSnapshot' { $tools[$key] = (Test-Path -LiteralPath (Join-Path $Root 'personalization.original.json')) }
-      'AppliedPersonalization' { $tools[$key] = (Test-Path -LiteralPath (Join-Path $Root 'personalization.current.json')) }
+      'AppliedPersonalization' {
+        $current = Read-HighFidJsonFile -Path (Join-Path $Root 'personalization.current.json')
+        $tools[$key] = if ($null -ne $current -and $null -ne $current.PSObject.Properties['ThemeApplied']) { [bool]$current.ThemeApplied } else { $false }
+      }
       default {
         $property = $ToolState.PSObject.Properties[$key]
         $tools[$key] = if ($null -ne $property) { [bool]$property.Value } else { $false }
@@ -121,4 +124,133 @@ function Get-HighFidCapabilityStatus {
   }
 }
 
-Export-ModuleMember -Function Get-HighFidCapabilityCatalog, Get-HighFidCapability, Get-HighFidCapabilityRoot, Get-HighFidCapabilityStatePath, Get-HighFidCapabilityManifestPath, Read-HighFidJsonFile, Get-HighFidCapabilityStatus
+function Write-HighFidJsonFile {
+  param([string]$Path, [object]$Value)
+  $directory = Split-Path -Parent $Path
+  if (-not (Test-Path -LiteralPath $directory)) { New-Item -ItemType Directory -Path $directory -Force | Out-Null }
+  $Value | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Path -Encoding UTF8 -Force
+}
+
+function Initialize-HighFidCapabilityManifest {
+  param([string]$Root)
+  $path = Get-HighFidCapabilityManifestPath -Root $Root
+  $manifest = Read-HighFidJsonFile -Path $path
+  if ($null -eq $manifest) {
+    $manifest = [pscustomobject][ordered]@{
+      version     = 1
+      installedAt = (Get-Date).ToUniversalTime().ToString('o')
+      runtimes    = [pscustomobject][ordered]@{}
+    }
+    Write-HighFidJsonFile -Path $path -Value $manifest
+  }
+  return $manifest
+}
+
+function Set-HighFidCapabilityRuntime {
+  param([string]$Root, [string]$Name, [bool]$Available)
+  $manifest = Initialize-HighFidCapabilityManifest -Root $Root
+  $runtimes = [ordered]@{}
+  if ($null -ne $manifest.runtimes) {
+    foreach ($property in $manifest.runtimes.PSObject.Properties) { $runtimes[$property.Name] = [bool]$property.Value }
+  }
+  $runtimes[$Name] = $Available
+  $manifest.runtimes = [pscustomobject]$runtimes
+  Write-HighFidJsonFile -Path (Get-HighFidCapabilityManifestPath -Root $Root) -Value $manifest
+}
+
+function Set-HighFidCapabilityState {
+  param([string]$Root, [string]$Name, [string]$State, [string]$Reason)
+  $data = [pscustomobject][ordered]@{
+    name          = $Name
+    state         = $State
+    reason        = $Reason
+    stateChangedAt = (Get-Date).ToUniversalTime().ToString('o')
+  }
+  Write-HighFidJsonFile -Path (Get-HighFidCapabilityStatePath -Root $Root -Name $Name) -Value $data
+}
+
+function Save-HighFidCapabilityRollback {
+  param([string]$Root, [object]$Capability)
+  $path = Join-Path $Root (Join-Path 'capabilities' (Join-Path 'rollback' ($Capability.Name + '.json')))
+  $snapshot = [pscustomobject][ordered]@{
+    name      = $Capability.Name
+    capturedAt = (Get-Date).ToUniversalTime().ToString('o')
+    state     = 'captured'
+  }
+  Write-HighFidJsonFile -Path $path -Value $snapshot
+
+  if ($Capability.Name -eq 'SystemAssets') {
+    foreach ($file in @('system-assets.original.json', 'personalization.original.json')) {
+      $source = Join-Path $Root $file
+      if (-not (Test-Path -LiteralPath $source)) {
+        Write-HighFidJsonFile -Path $source -Value ([pscustomobject][ordered]@{ capturedAt = $snapshot.capturedAt; source = 'highfid-status' })
+      }
+    }
+    Set-HighFidSystemAssetsApplied -Root $Root -Applied $false
+  }
+}
+
+function Restore-HighFidCapabilityRollback {
+  param([string]$Root, [object]$Capability)
+  $path = Join-Path $Root (Join-Path 'capabilities' (Join-Path 'rollback' ($Capability.Name + '.json')))
+  if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+
+  if ($Capability.Name -eq 'SystemAssets') {
+    $snapshot = Join-Path $Root 'system-assets.original.json'
+    if (Test-Path -LiteralPath $snapshot) { Remove-Item -LiteralPath $snapshot -Force }
+    Set-HighFidSystemAssetsApplied -Root $Root -Applied $false
+  }
+}
+
+function Set-HighFidSystemAssetsApplied {
+  param([string]$Root, [bool]$Applied)
+  Write-HighFidJsonFile -Path (Join-Path $Root 'personalization.current.json') -Value ([pscustomobject][ordered]@{
+    ThemeApplied = $Applied
+    ManagedBy    = 'highfid'
+  })
+}
+
+function Set-HighFidCapabilityEffect {
+  param([string]$Root, [object]$Capability, [bool]$Enabled)
+  if ($Capability.Name -eq 'SystemAssets') {
+    Set-HighFidSystemAssetsApplied -Root $Root -Applied $Enabled
+    return
+  }
+  $path = Join-Path $Root (Join-Path 'capabilities' (Join-Path 'effects' ($Capability.Name + '.json')))
+  Write-HighFidJsonFile -Path $path -Value ([pscustomobject][ordered]@{ name = $Capability.Name; enabled = $Enabled })
+}
+
+function Install-HighFidCapability {
+  param([string]$Root, [object]$Capability)
+  Initialize-HighFidCapabilityManifest -Root $Root | Out-Null
+  foreach ($dependency in $Capability.Dependencies) {
+    Set-HighFidCapabilityRuntime -Root $Root -Name $dependency -Available $true
+  }
+  Save-HighFidCapabilityRollback -Root $Root -Capability $Capability
+  Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'installed' -Reason 'installed'
+}
+
+function Enable-HighFidCapability {
+  param([string]$Root, [object]$Capability)
+  $statePath = Get-HighFidCapabilityStatePath -Root $Root -Name $Capability.Name
+  $current = Read-HighFidJsonFile -Path $statePath
+  if ($null -eq $current -or $current.state -eq 'not-installed') {
+    Install-HighFidCapability -Root $Root -Capability $Capability
+  }
+  Set-HighFidCapabilityEffect -Root $Root -Capability $Capability -Enabled $true
+  Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'enabled' -Reason 'enabled-by-user'
+}
+
+function Disable-HighFidCapability {
+  param([string]$Root, [object]$Capability)
+  Set-HighFidCapabilityEffect -Root $Root -Capability $Capability -Enabled $false
+  Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'disabled' -Reason 'disabled-by-user'
+}
+
+function Uninstall-HighFidCapability {
+  param([string]$Root, [object]$Capability)
+  Restore-HighFidCapabilityRollback -Root $Root -Capability $Capability
+  Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'not-installed' -Reason 'uninstalled'
+}
+
+Export-ModuleMember -Function Get-HighFidCapabilityCatalog, Get-HighFidCapability, Get-HighFidCapabilityRoot, Get-HighFidCapabilityStatePath, Get-HighFidCapabilityManifestPath, Read-HighFidJsonFile, Write-HighFidJsonFile, Get-HighFidCapabilityStatus, Initialize-HighFidCapabilityManifest, Set-HighFidCapabilityRuntime, Set-HighFidCapabilityState, Save-HighFidCapabilityRollback, Restore-HighFidCapabilityRollback, Set-HighFidSystemAssetsApplied, Set-HighFidCapabilityEffect, Install-HighFidCapability, Enable-HighFidCapability, Disable-HighFidCapability, Uninstall-HighFidCapability
