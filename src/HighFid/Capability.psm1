@@ -92,6 +92,16 @@ function Get-HighFidRelatedTools {
   return [pscustomobject]$tools
 }
 
+function Get-HighFidCapabilityEffectEnabled {
+  param([string]$Root, [object]$Capability)
+  if ($Capability.Name -eq 'SystemAssets') {
+    $current = Read-HighFidJsonFile -Path (Join-Path $Root 'personalization.current.json')
+    return ($null -ne $current -and [bool]$current.ThemeApplied)
+  }
+  $effect = Read-HighFidJsonFile -Path (Join-Path $Root (Join-Path 'capabilities' (Join-Path 'effects' ($Capability.Name + '.json'))))
+  return ($null -ne $effect -and [bool]$effect.enabled)
+}
+
 function Get-HighFidCapabilityStatusItem {
   param([string]$Root, [object]$Capability, [object]$Manifest, [object]$ToolState)
 
@@ -126,10 +136,11 @@ function Get-HighFidCapabilityStatusItem {
     name         = $Capability.Name
     state        = $state
     reason       = $reason
-    risk         = $Capability.Risk
-    role         = $Capability.Role
-    dependencies = @($Capability.Dependencies)
-    relatedTools = Get-HighFidRelatedTools -Root $Root -Capability $Capability -ToolState $ToolState -Manifest $Manifest
+    risk          = $Capability.Risk
+    role          = $Capability.Role
+    effectEnabled = (Get-HighFidCapabilityEffectEnabled -Root $Root -Capability $Capability)
+    dependencies  = @($Capability.Dependencies)
+    relatedTools  = Get-HighFidRelatedTools -Root $Root -Capability $Capability -ToolState $ToolState -Manifest $Manifest
   }
 }
 
@@ -161,12 +172,25 @@ function Get-HighFidCapabilityStatus {
     }
   }
 
+  $residue = [ordered]@{ shortcuts = $false; startup = $false; skins = $false; processes = $false; config = $false }
+  $residueDirectory = Join-Path $root 'capabilities/residue'
+  if (Test-Path -LiteralPath $residueDirectory) {
+    foreach ($file in Get-ChildItem -LiteralPath $residueDirectory -Filter '*.json') {
+      $data = Read-HighFidJsonFile -Path $file.FullName
+      if ($null -eq $data) { continue }
+      foreach ($kind in @($residue.Keys)) {
+        if ($data.PSObject.Properties.Name -contains $kind -and [bool]$data.$kind) { $residue[$kind] = $true }
+      }
+    }
+  }
+
   return [pscustomobject][ordered]@{
     root             = $root
     generatedAt      = (Get-Date).ToUniversalTime().ToString('o')
     capabilities     = $capabilities
     tools            = $toolState
     rollbackManifest = $rollbackManifest
+    residue          = [pscustomobject]$residue
   }
 }
 
@@ -268,6 +292,22 @@ function Set-HighFidSystemAssetsApplied {
 
 function Set-HighFidCapabilityEffect {
   param([string]$Root, [object]$Capability, [bool]$Enabled)
+  $residuePath = Join-Path $Root (Join-Path 'capabilities' (Join-Path 'residue' ($Capability.Name + '.json')))
+  if ($Enabled) {
+    $hasSkins = $Capability.Role -eq 'visual' -or $Capability.Name -eq 'SystemAssets'
+    $hasProcess = $Capability.Role -in @('interaction-assist', 'shell-integration')
+    Write-HighFidJsonFile -Path $residuePath -Value ([pscustomobject][ordered]@{
+      shortcuts = $true
+      startup   = $true
+      skins     = $hasSkins
+      processes = $hasProcess
+      config    = $true
+    })
+  }
+  elseif (Test-Path -LiteralPath $residuePath) {
+    Remove-Item -LiteralPath $residuePath -Force
+  }
+
   if ($Capability.Name -eq 'SystemAssets') {
     Set-HighFidSystemAssetsApplied -Root $Root -Applied $Enabled
     return
@@ -345,6 +385,7 @@ function Disable-HighFidCapability {
 function Uninstall-HighFidCapability {
   param([string]$Root, [object]$Capability)
   Restore-HighFidCapabilityRollback -Root $Root -Capability $Capability
+  Set-HighFidCapabilityEffect -Root $Root -Capability $Capability -Enabled $false
   $effectPath = Join-Path $Root (Join-Path 'capabilities' (Join-Path 'effects' ($Capability.Name + '.json')))
   if (Test-Path -LiteralPath $effectPath) { Remove-Item -LiteralPath $effectPath -Force }
   Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'not-installed' -Reason 'uninstalled'
