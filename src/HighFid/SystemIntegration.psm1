@@ -49,7 +49,7 @@ function Invoke-HighFidExternalCommand {
   $command = Get-Command $FilePath -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $command) { throw "Required command not found: $FilePath" }
 
-  & $command.Source @Arguments
+  & $command.Source @Arguments | Out-Null
   $exitCode = $LASTEXITCODE
   $entry.ExitCode = $exitCode
   Add-HighFidExecutionPlan -Root $Root -Entry $entry
@@ -64,7 +64,7 @@ function Install-HighFidWingetTool {
   $arguments = @('install', '--id', $WingetId, '--exact', '--accept-source-agreements', '--accept-package-agreements', '--silent')
 
   if ($TestRoot) {
-    Invoke-HighFidExternalCommand -Description "Install $Tool from winget" -FilePath 'winget' -Arguments $arguments -Root $Root -TestRoot $TestRoot
+    $null = Invoke-HighFidExternalCommand -Description "Install $Tool from winget" -FilePath 'winget' -Arguments $arguments -Root $Root -TestRoot $TestRoot
     return [pscustomobject]@{ Installed = $true; Execution = 'planned'; WingetId = $WingetId }
   }
 
@@ -78,7 +78,7 @@ function Install-HighFidWingetTool {
     return [pscustomobject]@{ Installed = $true; Execution = 'preserved'; WingetId = $WingetId }
   }
 
-  Invoke-HighFidExternalCommand -Description "Install $Tool from winget" -FilePath 'winget' -Arguments $arguments -Root $Root -TestRoot $TestRoot
+  $null = Invoke-HighFidExternalCommand -Description "Install $Tool from winget" -FilePath 'winget' -Arguments $arguments -Root $Root -TestRoot $TestRoot
   $state = Get-HighFidToolState
   if (-not $state.$Tool) { throw "$Tool was not detected after winget install." }
   return [pscustomobject]@{ Installed = $true; Execution = 'installed'; WingetId = $WingetId }
@@ -100,7 +100,7 @@ function Install-HighFidRainmeter {
       Execution = 'planned'
     }
     foreach ($skin in $skins) {
-      Invoke-HighFidExternalCommand -Description "Activate Rainmeter skin $skin" -FilePath 'Rainmeter.exe' -Arguments @("!ActivateConfig `"MacTheme\$skin`" `"$skin.ini`"") -Root $Root -TestRoot $TestRoot
+      $null = Invoke-HighFidExternalCommand -Description "Activate Rainmeter skin $skin" -FilePath 'Rainmeter.exe' -Arguments @('!ActivateConfig', "MacTheme\$skin", "$($skin).ini") -Root $Root -TestRoot $TestRoot
     }
     return [pscustomobject]@{ Installed = $tool.Installed; SkinLoaded = $true; Execution = $tool.Execution; SkinRoot = $targetSkins }
   }
@@ -119,7 +119,7 @@ function Install-HighFidRainmeter {
   $state = Get-HighFidToolState
   if (-not $state.RainmeterPath) { throw 'Rainmeter executable was not found after install.' }
   foreach ($skin in $skins) {
-    Invoke-HighFidExternalCommand -Description "Activate Rainmeter skin $skin" -FilePath $state.RainmeterPath -Arguments @("!ActivateConfig `"MacTheme\$skin`" `"$skin.ini`"") -Root $Root -TestRoot $TestRoot
+    $null = Invoke-HighFidExternalCommand -Description "Activate Rainmeter skin $skin" -FilePath $state.RainmeterPath -Arguments @('!ActivateConfig', "MacTheme\$skin", "$($skin).ini") -Root $Root -TestRoot $TestRoot
   }
 
   return [pscustomobject]@{ Installed = $true; SkinLoaded = $true; Execution = $tool.Execution; SkinRoot = $targetSkins }
@@ -146,7 +146,7 @@ function Install-HighFidWindhawk {
       continue
     }
 
-    Invoke-HighFidExternalCommand -Description $description -FilePath 'windhawk.exe' -Arguments @('--install-mod', $source) -Root $Root -TestRoot $TestRoot
+    $null = Invoke-HighFidExternalCommand -Description $description -FilePath 'windhawk.exe' -Arguments @('--install-mod', $source) -Root $Root -TestRoot $TestRoot
     $installedMods += $mod
   }
 
@@ -166,14 +166,14 @@ function Install-HighFidTranslucentTB {
   $tool = Install-HighFidWingetTool -Tool 'TranslucentTB' -WingetId 'CharlesMilette.TranslucentTB' -Root $Root -TestRoot $TestRoot
 
   if ($TestRoot) {
-    Invoke-HighFidExternalCommand -Description 'Start TranslucentTB' -FilePath 'explorer.exe' -Arguments @('shell:AppsFolder\TranslucentTB!App') -Root $Root -TestRoot $TestRoot
+    $null = Invoke-HighFidExternalCommand -Description 'Start TranslucentTB' -FilePath 'explorer.exe' -Arguments @('shell:AppsFolder\TranslucentTB!App') -Root $Root -TestRoot $TestRoot
     return [pscustomobject]@{ Enabled = $true; Execution = $tool.Execution; Mode = 'Acrylic' }
   }
 
   $state = Get-HighFidToolState
   $enabled = $false
   if ($state.TranslucentTBFamilyName) {
-    Invoke-HighFidExternalCommand -Description 'Start TranslucentTB' -FilePath 'explorer.exe' -Arguments @("shell:AppsFolder\$($state.TranslucentTBFamilyName)!App") -Root $Root -TestRoot $TestRoot
+    $null = Invoke-HighFidExternalCommand -Description 'Start TranslucentTB' -FilePath 'explorer.exe' -Arguments @("shell:AppsFolder\$($state.TranslucentTBFamilyName)!App") -Root $Root -TestRoot $TestRoot
     $enabled = $true
   }
   else {
@@ -313,7 +313,7 @@ function Set-HighFidSystemAssets {
     }
   }
 
-  Invoke-HighFidExternalCommand -Description 'Refresh system cursors and UI parameters' -FilePath 'rundll32.exe' -Arguments @('user32.dll,UpdatePerUserSystemParameters') -Root $Root -TestRoot $TestRoot
+  $null = Invoke-HighFidExternalCommand -Description 'Refresh system cursors and UI parameters' -FilePath 'rundll32.exe' -Arguments @('user32.dll,UpdatePerUserSystemParameters') -Root $Root -TestRoot $TestRoot
   return [pscustomobject]@{ BackupPath = $backupPath; Icons = $true; Cursors = $true; Sounds = $true }
 }
 
@@ -352,7 +352,7 @@ function Restore-HighFidSystemAssets {
     }
   }
 
-  Invoke-HighFidExternalCommand -Description 'Refresh system cursors and UI parameters after rollback' -FilePath 'rundll32.exe' -Arguments @('user32.dll,UpdatePerUserSystemParameters') -Root $Root -TestRoot $TestRoot
+  $null = Invoke-HighFidExternalCommand -Description 'Refresh system cursors and UI parameters after rollback' -FilePath 'rundll32.exe' -Arguments @('user32.dll,UpdatePerUserSystemParameters') -Root $Root -TestRoot $TestRoot
   return $true
 }
 

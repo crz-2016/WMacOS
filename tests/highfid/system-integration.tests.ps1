@@ -37,6 +37,18 @@ try {
   Assert-True (@($arguments | Where-Object { $_ -match 'Rainmeter\.Rainmeter' }).Count -gt 0) 'Rainmeter winget id must be planned'
   Assert-True (@($arguments | Where-Object { $_ -match 'RamenSoftware\.Windhawk' }).Count -gt 0) 'Windhawk winget id must be planned'
   Assert-True (@($arguments | Where-Object { $_ -match 'CharlesMilette\.TranslucentTB' }).Count -gt 0) 'TranslucentTB winget id must be planned'
+
+  foreach ($skin in @('Dock', 'MenuBar', 'Launchpad', 'Spotlight')) {
+    $activation = @($plan | Where-Object { $_.Action -eq "Activate Rainmeter skin $skin" } | Select-Object -First 1)[0]
+    Assert-True ($null -ne $activation) "Rainmeter activation plan missing for $skin"
+    $activationArgs = @($activation.Arguments)
+    Assert-True ($activationArgs.Count -eq 3) "Rainmeter activation for $skin must use three separate arguments"
+    Assert-True ($activationArgs[0] -eq '!ActivateConfig') "Rainmeter activation for $skin must start with !ActivateConfig"
+    Assert-True ($activationArgs[1] -eq "MacTheme\$skin") "Rainmeter config for $skin must be a separate argument"
+    Assert-True ($activationArgs[2] -eq "$($skin).ini") "Rainmeter skin file for $skin must be a separate argument"
+    Assert-True (@($activationArgs | Where-Object { $_ -match '"' }).Count -eq 0) "Rainmeter activation for $skin must not pass embedded quotes"
+  }
+
   Assert-True (@($plan | Where-Object { $_.Execution -eq 'executed' }).Count -eq 0) 'TestRoot must not execute real commands'
 
   Assert-True (Test-Path (Join-Path $root 'system-assets.original.json')) 'system asset snapshot must be written'
