@@ -1,13 +1,13 @@
 function Get-HighFidCapabilityCatalog {
   return @(
-    [pscustomobject][ordered]@{ Name = 'SystemAssets'; Risk = 'low'; Dependencies = @(); RelatedTools = @('SystemAssetsSnapshot', 'PersonalizationSnapshot', 'AppliedPersonalization') }
-    [pscustomobject][ordered]@{ Name = 'Dock'; Risk = 'low'; Dependencies = @('RainmeterRuntime'); RelatedTools = @('Rainmeter') }
-    [pscustomobject][ordered]@{ Name = 'MenuBar'; Risk = 'low'; Dependencies = @('RainmeterRuntime'); RelatedTools = @('Rainmeter') }
-    [pscustomobject][ordered]@{ Name = 'Launchpad'; Risk = 'low'; Dependencies = @('RainmeterRuntime'); RelatedTools = @('Rainmeter') }
-    [pscustomobject][ordered]@{ Name = 'Spotlight'; Risk = 'low'; Dependencies = @('RainmeterRuntime'); RelatedTools = @('Rainmeter') }
-    [pscustomobject][ordered]@{ Name = 'TaskbarTransparency'; Risk = 'low'; Dependencies = @('TranslucentTBRuntime'); RelatedTools = @('TranslucentTB') }
-    [pscustomobject][ordered]@{ Name = 'ShellMods'; Risk = 'high'; Dependencies = @('WindhawkRuntime'); RelatedTools = @('Windhawk') }
-    [pscustomobject][ordered]@{ Name = 'Helper'; Risk = 'low'; Dependencies = @('RainmeterRuntime'); RelatedTools = @('Rainmeter') }
+    [pscustomobject][ordered]@{ Name = 'SystemAssets'; Risk = 'low'; Role = 'system-assets'; Dependencies = @(); RelatedTools = @('SystemAssetsSnapshot', 'PersonalizationSnapshot', 'AppliedPersonalization') }
+    [pscustomobject][ordered]@{ Name = 'Dock'; Risk = 'low'; Role = 'visual'; Dependencies = @('RainmeterRuntime'); RelatedTools = @('Rainmeter') }
+    [pscustomobject][ordered]@{ Name = 'MenuBar'; Risk = 'low'; Role = 'visual'; Dependencies = @('RainmeterRuntime'); RelatedTools = @('Rainmeter') }
+    [pscustomobject][ordered]@{ Name = 'Launchpad'; Risk = 'low'; Role = 'visual'; Dependencies = @('RainmeterRuntime'); RelatedTools = @('Rainmeter') }
+    [pscustomobject][ordered]@{ Name = 'Spotlight'; Risk = 'low'; Role = 'visual'; Dependencies = @('RainmeterRuntime'); RelatedTools = @('Rainmeter') }
+    [pscustomobject][ordered]@{ Name = 'TaskbarTransparency'; Risk = 'low'; Role = 'visual'; Dependencies = @('TranslucentTBRuntime'); RelatedTools = @('TranslucentTB') }
+    [pscustomobject][ordered]@{ Name = 'ShellMods'; Risk = 'high'; Role = 'shell-integration'; Dependencies = @('WindhawkRuntime'); RelatedTools = @('Windhawk') }
+    [pscustomobject][ordered]@{ Name = 'Helper'; Risk = 'low'; Role = 'interaction-assist'; Dependencies = @('RainmeterRuntime'); RelatedTools = @('Rainmeter') }
   )
 }
 
@@ -127,6 +127,7 @@ function Get-HighFidCapabilityStatusItem {
     state        = $state
     reason       = $reason
     risk         = $Capability.Risk
+    role         = $Capability.Role
     dependencies = @($Capability.Dependencies)
     relatedTools = Get-HighFidRelatedTools -Root $Root -Capability $Capability -ToolState $ToolState -Manifest $Manifest
   }
