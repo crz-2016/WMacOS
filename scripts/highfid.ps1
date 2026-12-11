@@ -4,6 +4,7 @@ param(
   [string]$Command,
   [string]$Component,
   [string]$TestRoot,
+  [string[]]$PreExistingTool = @(),
   [switch]$ConfirmHighRisk,
   [switch]$SimulateNoAdmin,
   [switch]$Help
@@ -64,10 +65,10 @@ try {
   foreach ($capability in $targets) {
     switch ($Command) {
       'install' {
-        Install-HighFidCapability -Root $root -Capability $capability
+        Install-HighFidCapability -Root $root -Capability $capability -PreExistingTools $PreExistingTool
       }
       'enable' {
-        Enable-HighFidCapability -Root $root -Capability $capability
+        Enable-HighFidCapability -Root $root -Capability $capability -PreExistingTools $PreExistingTool
       }
       'disable' {
         Disable-HighFidCapability -Root $root -Capability $capability

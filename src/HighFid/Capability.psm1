@@ -40,10 +40,41 @@ function Read-HighFidJsonFile {
   return (Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json)
 }
 
+function Get-HighFidRuntimeToolName {
+  param([string]$RuntimeName)
+  switch ($RuntimeName) {
+    'RainmeterRuntime' { return 'Rainmeter' }
+    'TranslucentTBRuntime' { return 'TranslucentTB' }
+    'WindhawkRuntime' { return 'Windhawk' }
+    default { return $RuntimeName }
+  }
+}
+
+function Get-HighFidRuntimeInfo {
+  param([object]$Manifest, [string]$RuntimeName)
+  $runtimes = if ($null -ne $Manifest -and $null -ne $Manifest.PSObject.Properties['runtimes']) { $Manifest.runtimes } else { $null }
+  $property = if ($null -ne $runtimes) { $runtimes.PSObject.Properties[$RuntimeName] } else { $null }
+  if ($null -eq $property) {
+    return [pscustomobject][ordered]@{ available = $false; origin = 'none' }
+  }
+  $value = $property.Value
+  if ($value -is [bool] -or $value -is [string] -or $value -is [int]) {
+    return [pscustomobject][ordered]@{ available = [bool]$value; origin = 'mac-theme' }
+  }
+  return [pscustomobject][ordered]@{
+    available = [bool]$value.available
+    origin    = [string]$value.origin
+  }
+}
+
 function Get-HighFidRelatedTools {
-  param([string]$Root, [object]$Capability, [object]$ToolState)
+  param([string]$Root, [object]$Capability, [object]$ToolState, [object]$Manifest)
 
   $tools = [ordered]@{}
+
+  foreach ($dependency in $Capability.Dependencies) {
+    $tools[$dependency] = Get-HighFidRuntimeInfo -Manifest $Manifest -RuntimeName $dependency
+  }
   foreach ($key in $Capability.RelatedTools) {
     switch ($key) {
       'SystemAssetsSnapshot' { $tools[$key] = (Test-Path -LiteralPath (Join-Path $Root 'system-assets.original.json')) }
@@ -81,10 +112,9 @@ function Get-HighFidCapabilityStatusItem {
   }
 
   if ($state -notin @('not-installed', 'unavailable')) {
-    $runtimes = if ($null -ne $Manifest -and $null -ne $Manifest.PSObject.Properties['runtimes']) { $Manifest.runtimes } else { $null }
     foreach ($dependency in $Capability.Dependencies) {
-      $available = if ($null -ne $runtimes -and $null -ne $runtimes.PSObject.Properties[$dependency]) { [bool]$runtimes.$dependency } else { $false }
-      if (-not $available) {
+      $runtime = Get-HighFidRuntimeInfo -Manifest $Manifest -RuntimeName $dependency
+      if (-not $runtime.available) {
         $state = 'unavailable'
         $reason = "missing-dependency:$dependency"
         break
@@ -98,7 +128,7 @@ function Get-HighFidCapabilityStatusItem {
     reason       = $reason
     risk         = $Capability.Risk
     dependencies = @($Capability.Dependencies)
-    relatedTools = Get-HighFidRelatedTools -Root $Root -Capability $Capability -ToolState $ToolState
+    relatedTools = Get-HighFidRelatedTools -Root $Root -Capability $Capability -ToolState $ToolState -Manifest $Manifest
   }
 }
 
@@ -147,15 +177,25 @@ function Initialize-HighFidCapabilityManifest {
 }
 
 function Set-HighFidCapabilityRuntime {
-  param([string]$Root, [string]$Name, [bool]$Available)
+  param([string]$Root, [string]$Name, [bool]$Available, [string]$Origin = 'mac-theme')
   $manifest = Initialize-HighFidCapabilityManifest -Root $Root
   $runtimes = [ordered]@{}
   if ($null -ne $manifest.runtimes) {
-    foreach ($property in $manifest.runtimes.PSObject.Properties) { $runtimes[$property.Name] = [bool]$property.Value }
+    foreach ($property in $manifest.runtimes.PSObject.Properties) { $runtimes[$property.Name] = $property.Value }
   }
-  $runtimes[$Name] = $Available
+  $runtimes[$Name] = [pscustomobject][ordered]@{ available = $Available; origin = $Origin }
   $manifest.runtimes = [pscustomobject]$runtimes
   Write-HighFidJsonFile -Path (Get-HighFidCapabilityManifestPath -Root $Root) -Value $manifest
+}
+
+function Test-HighFidRuntimeInUse {
+  param([string]$Root, [string]$RuntimeName, [string]$ExcludedCapability)
+  foreach ($capability in Get-HighFidCapabilityCatalog) {
+    if ($capability.Name -eq $ExcludedCapability -or $capability.Dependencies -notcontains $RuntimeName) { continue }
+    $state = Read-HighFidJsonFile -Path (Get-HighFidCapabilityStatePath -Root $Root -Name $capability.Name)
+    if ($null -ne $state -and $state.state -notin @('not-installed', 'unavailable')) { return $true }
+  }
+  return $false
 }
 
 function Set-HighFidCapabilityState {
@@ -221,21 +261,23 @@ function Set-HighFidCapabilityEffect {
 }
 
 function Install-HighFidCapability {
-  param([string]$Root, [object]$Capability)
+  param([string]$Root, [object]$Capability, [string[]]$PreExistingTools = @())
   Initialize-HighFidCapabilityManifest -Root $Root | Out-Null
   foreach ($dependency in $Capability.Dependencies) {
-    Set-HighFidCapabilityRuntime -Root $Root -Name $dependency -Available $true
+    $toolName = Get-HighFidRuntimeToolName -RuntimeName $dependency
+    $origin = if ($PreExistingTools -contains $toolName) { 'pre-existing' } else { 'mac-theme' }
+    Set-HighFidCapabilityRuntime -Root $Root -Name $dependency -Available $true -Origin $origin
   }
   Save-HighFidCapabilityRollback -Root $Root -Capability $Capability
   Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'installed' -Reason 'installed'
 }
 
 function Enable-HighFidCapability {
-  param([string]$Root, [object]$Capability)
+  param([string]$Root, [object]$Capability, [string[]]$PreExistingTools = @())
   $statePath = Get-HighFidCapabilityStatePath -Root $Root -Name $Capability.Name
   $current = Read-HighFidJsonFile -Path $statePath
   if ($null -eq $current -or $current.state -eq 'not-installed') {
-    Install-HighFidCapability -Root $Root -Capability $Capability
+    Install-HighFidCapability -Root $Root -Capability $Capability -PreExistingTools $PreExistingTools
   }
   Set-HighFidCapabilityEffect -Root $Root -Capability $Capability -Enabled $true
   Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'enabled' -Reason 'enabled-by-user'
@@ -251,6 +293,14 @@ function Uninstall-HighFidCapability {
   param([string]$Root, [object]$Capability)
   Restore-HighFidCapabilityRollback -Root $Root -Capability $Capability
   Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'not-installed' -Reason 'uninstalled'
+
+  foreach ($dependency in $Capability.Dependencies) {
+    if (Test-HighFidRuntimeInUse -Root $Root -RuntimeName $dependency -ExcludedCapability $Capability.Name) { continue }
+    $runtime = Get-HighFidRuntimeInfo -Manifest (Read-HighFidJsonFile -Path (Get-HighFidCapabilityManifestPath -Root $Root)) -RuntimeName $dependency
+    if ($runtime.available -and $runtime.origin -eq 'mac-theme') {
+      Set-HighFidCapabilityRuntime -Root $Root -Name $dependency -Available $false -Origin 'removed'
+    }
+  }
 }
 
-Export-ModuleMember -Function Get-HighFidCapabilityCatalog, Get-HighFidCapability, Get-HighFidCapabilityRoot, Get-HighFidCapabilityStatePath, Get-HighFidCapabilityManifestPath, Read-HighFidJsonFile, Write-HighFidJsonFile, Get-HighFidCapabilityStatus, Initialize-HighFidCapabilityManifest, Set-HighFidCapabilityRuntime, Set-HighFidCapabilityState, Save-HighFidCapabilityRollback, Restore-HighFidCapabilityRollback, Set-HighFidSystemAssetsApplied, Set-HighFidCapabilityEffect, Install-HighFidCapability, Enable-HighFidCapability, Disable-HighFidCapability, Uninstall-HighFidCapability
+Export-ModuleMember -Function Get-HighFidCapabilityCatalog, Get-HighFidCapability, Get-HighFidCapabilityRoot, Get-HighFidCapabilityStatePath, Get-HighFidCapabilityManifestPath, Read-HighFidJsonFile, Write-HighFidJsonFile, Get-HighFidCapabilityStatus, Initialize-HighFidCapabilityManifest, Set-HighFidCapabilityRuntime, Test-HighFidRuntimeInUse, Get-HighFidRuntimeInfo, Set-HighFidCapabilityState, Save-HighFidCapabilityRollback, Restore-HighFidCapabilityRollback, Set-HighFidSystemAssetsApplied, Set-HighFidCapabilityEffect, Install-HighFidCapability, Enable-HighFidCapability, Disable-HighFidCapability, Uninstall-HighFidCapability
