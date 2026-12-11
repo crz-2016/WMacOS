@@ -1,1 +1,0 @@
-﻿Attach before/after screenshots from the acceptance run.
