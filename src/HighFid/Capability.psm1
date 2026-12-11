@@ -287,13 +287,50 @@ function Install-HighFidCapability {
   Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'installed' -Reason 'installed'
 }
 
+function Get-HighFidCapabilityTransactionSnapshot {
+  param([string]$Root, [string]$Name)
+  $statePath = Get-HighFidCapabilityStatePath -Root $Root -Name $Name
+  $manifestPath = Get-HighFidCapabilityManifestPath -Root $Root
+  return [pscustomobject][ordered]@{
+    name             = $Name
+    statePathExists  = (Test-Path -LiteralPath $statePath)
+    state            = (Read-HighFidJsonFile -Path $statePath)
+    manifestPathExists = (Test-Path -LiteralPath $manifestPath)
+    runtimes         = (Read-HighFidJsonFile -Path $manifestPath).runtimes
+  }
+}
+
+function Restore-HighFidCapabilityTransactionSnapshot {
+  param([string]$Root, [object]$Snapshot)
+  $statePath = Get-HighFidCapabilityStatePath -Root $Root -Name $Snapshot.name
+  if ($Snapshot.statePathExists -and $null -ne $Snapshot.state) {
+    Write-HighFidJsonFile -Path $statePath -Value $Snapshot.state
+  }
+  elseif (Test-Path -LiteralPath $statePath) {
+    Remove-Item -LiteralPath $statePath -Force
+  }
+
+  $manifestPath = Get-HighFidCapabilityManifestPath -Root $Root
+  if (-not $Snapshot.manifestPathExists) {
+    if (Test-Path -LiteralPath $manifestPath) { Remove-Item -LiteralPath $manifestPath -Force }
+    return
+  }
+  $manifest = Read-HighFidJsonFile -Path $manifestPath
+  if ($null -eq $manifest) {
+    $manifest = [pscustomobject][ordered]@{ version = 1; installedAt = (Get-Date).ToUniversalTime().ToString('o'); runtimes = [pscustomobject][ordered]@{} }
+  }
+  $manifest.runtimes = if ($null -ne $Snapshot.runtimes) { $Snapshot.runtimes } else { [pscustomobject][ordered]@{} }
+  Write-HighFidJsonFile -Path $manifestPath -Value $manifest
+}
+
 function Enable-HighFidCapability {
-  param([string]$Root, [object]$Capability, [string[]]$PreExistingTools = @())
+  param([string]$Root, [object]$Capability, [string[]]$PreExistingTools = @(), [switch]$SimulateFailure)
   $statePath = Get-HighFidCapabilityStatePath -Root $Root -Name $Capability.Name
   $current = Read-HighFidJsonFile -Path $statePath
   if ($null -eq $current -or $current.state -eq 'not-installed') {
     Install-HighFidCapability -Root $Root -Capability $Capability -PreExistingTools $PreExistingTools
   }
+  if ($SimulateFailure) { throw "Simulated failure while enabling $($Capability.Name)." }
   Set-HighFidCapabilityEffect -Root $Root -Capability $Capability -Enabled $true
   Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'enabled' -Reason 'enabled-by-user'
 }
@@ -320,4 +357,4 @@ function Uninstall-HighFidCapability {
   }
 }
 
-Export-ModuleMember -Function Get-HighFidCapabilityCatalog, Get-HighFidCapability, Get-HighFidCapabilityRoot, Get-HighFidCapabilityStatePath, Get-HighFidCapabilityManifestPath, Read-HighFidJsonFile, Write-HighFidJsonFile, Get-HighFidCapabilityStatus, Initialize-HighFidCapabilityManifest, Set-HighFidCapabilityRuntime, Test-HighFidRuntimeInUse, Get-HighFidRuntimeInfo, Set-HighFidCapabilityState, Save-HighFidCapabilityRollback, Restore-HighFidCapabilityRollback, Set-HighFidSystemAssetsApplied, Set-HighFidCapabilityEffect, Install-HighFidCapability, Enable-HighFidCapability, Disable-HighFidCapability, Uninstall-HighFidCapability
+Export-ModuleMember -Function Get-HighFidCapabilityCatalog, Get-HighFidCapability, Get-HighFidCapabilityRoot, Get-HighFidCapabilityStatePath, Get-HighFidCapabilityManifestPath, Read-HighFidJsonFile, Write-HighFidJsonFile, Get-HighFidCapabilityStatus, Initialize-HighFidCapabilityManifest, Set-HighFidCapabilityRuntime, Test-HighFidRuntimeInUse, Get-HighFidRuntimeInfo, Get-HighFidCapabilityTransactionSnapshot, Restore-HighFidCapabilityTransactionSnapshot, Set-HighFidCapabilityState, Save-HighFidCapabilityRollback, Restore-HighFidCapabilityRollback, Set-HighFidSystemAssetsApplied, Set-HighFidCapabilityEffect, Install-HighFidCapability, Enable-HighFidCapability, Disable-HighFidCapability, Uninstall-HighFidCapability

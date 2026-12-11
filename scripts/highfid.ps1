@@ -7,6 +7,7 @@ param(
   [string[]]$PreExistingTool = @(),
   [switch]$ConfirmHighRisk,
   [switch]$SimulateNoAdmin,
+  [switch]$SimulateFailure,
   [switch]$Help
 )
 
@@ -14,6 +15,8 @@ $ErrorActionPreference = 'Stop'
 
 $module = Join-Path $PSScriptRoot '..\src\HighFid\Capability.psm1'
 Import-Module $module -Force
+
+$transactions = @()
 
 function Show-HighFidCliHelp {
   @'
@@ -61,6 +64,21 @@ try {
 
   $root = Get-HighFidCapabilityRoot -TestRoot $TestRoot
   $targets = if ($Component) { @(Get-HighFidCapability -Name $Component) } else { @(Get-HighFidCapabilityCatalog) }
+  $mutating = $Command -in @('install', 'enable', 'uninstall')
+  $highRisk = @($targets | Where-Object { $_.Risk -eq 'high' })
+
+  if ($mutating -and $highRisk.Count -gt 0 -and -not $ConfirmHighRisk) {
+    if ($Component) {
+      throw "High-risk capability $($highRisk[0].Name) requires --confirm-high-risk (-ConfirmHighRisk)."
+    }
+    $targets = @($targets | Where-Object { $_.Risk -ne 'high' })
+  }
+
+  if ($mutating -and $ConfirmHighRisk) {
+    foreach ($capability in $highRisk) {
+      $transactions += Get-HighFidCapabilityTransactionSnapshot -Root $root -Name $capability.Name
+    }
+  }
 
   foreach ($capability in $targets) {
     switch ($Command) {
@@ -68,7 +86,7 @@ try {
         Install-HighFidCapability -Root $root -Capability $capability -PreExistingTools $PreExistingTool
       }
       'enable' {
-        Enable-HighFidCapability -Root $root -Capability $capability -PreExistingTools $PreExistingTool
+        Enable-HighFidCapability -Root $root -Capability $capability -PreExistingTools $PreExistingTool -SimulateFailure:$SimulateFailure
       }
       'disable' {
         Disable-HighFidCapability -Root $root -Capability $capability
@@ -81,6 +99,11 @@ try {
   exit 0
 }
 catch {
+  if ($root) {
+    foreach ($transaction in $transactions) {
+      Restore-HighFidCapabilityTransactionSnapshot -Root $root -Snapshot $transaction
+    }
+  }
   Write-Error ("High-fidelity CLI failed: " + $_.Exception.Message)
   exit 1
 }
