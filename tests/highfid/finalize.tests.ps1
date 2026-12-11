@@ -8,5 +8,7 @@ $repo=Split-Path -Parent (Split-Path -Parent $PSScriptRoot); $r=Join-Path $env:T
   $e=Join-Path $r 'evidence'
   foreach($f in @('screenshots.txt','logs.txt','rollback-check.txt','win10-26h2-checklist.txt')){ if(-not (Test-Path (Join-Path $e $f))){throw "evidence missing: $f"} }
   if(-not (Test-Path (Join-Path $r 'uninstall.log'))){throw 'uninstall log missing'}
+  $rollbackCheck = Get-Content (Join-Path $e 'rollback-check.txt') -Raw -Encoding UTF8
+  if($rollbackCheck -match 'tests passed'){throw 'rollback evidence must not claim unrun tests passed'}
   Write-Host 'PASS: finalize seam'
 } finally { if(Test-Path $r){Remove-Item $r -Recurse -Force} }

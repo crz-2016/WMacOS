@@ -7,10 +7,16 @@ function Assert-True {
 
 function Invoke-Script {
   param([string]$Path, [hashtable]$Parameters)
+  $argsList = @()
+  foreach ($key in $Parameters.Keys) {
+    $value = $Parameters[$key]
+    if ($value -is [bool] -and $value) { $argsList += "-$key" }
+    elseif ($null -ne $value) { $argsList += @("-$key", [string]$value) }
+  }
   $previous = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
   try {
-    $output = & powershell -NoProfile -ExecutionPolicy Bypass -File $Path @Parameters 2>&1 | Out-String
+    $output = & powershell -NoProfile -ExecutionPolicy Bypass -File $Path @argsList 2>&1 | Out-String
     return @{ ExitCode = $LASTEXITCODE; Output = $output }
   }
   finally {
@@ -23,19 +29,13 @@ $install = Join-Path $repo 'scripts/highfid/install.ps1'
 $uninstall = Join-Path $repo 'scripts/highfid/uninstall.ps1'
 $status = Join-Path $repo 'scripts/highfid/status.ps1'
 $root = Join-Path $env:TEMP ('mactheme-highfid-' + [guid]::NewGuid().ToString('N'))
+$noAdminRoot = Join-Path $env:TEMP ('mactheme-highfid-no-admin-' + [guid]::NewGuid().ToString('N'))
 
 try {
-  $previousPreference = $ErrorActionPreference
-  $ErrorActionPreference = 'Continue'
-  try {
-    $noAdminOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $install -SimulateNoAdmin 2>&1 | Out-String
-    $noAdminExit = $LASTEXITCODE
-  }
-  finally {
-    $ErrorActionPreference = $previousPreference
-  }
-  Assert-True ($noAdminExit -eq 1) 'real install without admin must exit 1'
-  Assert-True ($noAdminOutput -match 'Administrator') 'real install without admin must explain why'
+  $noAdmin = Invoke-Script -Path $install -Parameters @{ TestRoot = $noAdminRoot; SimulateNoAdmin = $true }
+  Assert-True ($noAdmin.ExitCode -eq 1) 'simulated no-admin install must exit 1'
+  Assert-True ($noAdmin.Output -match 'Administrator') 'simulated no-admin install must explain why'
+  Assert-True (-not (Test-Path (Join-Path $noAdminRoot 'rollback-manifest.json'))) 'simulated no-admin install must not write state'
 
   $installed = Invoke-Script -Path $install -Parameters @{ TestRoot = $root }
   Assert-True ($installed.ExitCode -eq 0) "TestRoot install must exit 0; got: $installed"
@@ -65,5 +65,7 @@ try {
   Write-Host 'PASS: high-fidelity CLI seam'
 }
 finally {
-  if (Test-Path $root) { Remove-Item -Path $root -Recurse -Force }
+  foreach ($path in @($root, $noAdminRoot)) {
+    if (Test-Path $path) { Remove-Item -Path $path -Recurse -Force }
+  }
 }

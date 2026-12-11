@@ -7,28 +7,19 @@ param(
   [string]$TestRoot
 )
 
-$root = if ($TestRoot) { $TestRoot } else { Join-Path $env:LOCALAPPDATA 'MacThemeHighFid' }
-$components = [ordered]@{
-  Rainmeter     = 'rainmeter.json'
-  Dock          = 'dock.json'
-  MenuBar       = 'menubar.json'
-  Launchpad     = 'launchpad.json'
-  Spotlight     = 'spotlight.json'
-  TranslucentTB = 'translucenttb.json'
-  ShellMods     = 'shell-mods.json'
-  SystemAssets  = 'system-assets.json'
-  WindowControls = 'window-controls.json'
-}
+$common = Join-Path $PSScriptRoot '..\..\src\HighFid\Common.psm1'
+Import-Module $common -Force
+
+Assert-HighFidWriteAllowed -TestRoot $TestRoot -Operation 'high-fidelity settings'
+$root = Get-HighFidRoot -TestRoot $TestRoot
+$components = Get-HighFidComponentMap
 
 function Get-ComponentState {
-  param([string]$Name, [string]$File)
+  param([string]$File)
   $path = Join-Path $root $File
   if (-not (Test-Path $path)) { return $false }
   $data = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
-  if ($data.PSObject.Properties.Name -contains 'Enabled') { return [bool]$data.Enabled }
-  if ($data.PSObject.Properties.Name -contains 'Installed') { return [bool]$data.Installed }
-  if ($data.PSObject.Properties.Name -contains 'SkinLoaded') { return [bool]$data.SkinLoaded }
-  return $false
+  return (Test-HighFidComponentEnabled -Data $data)
 }
 
 function Set-ComponentState {
@@ -36,7 +27,8 @@ function Set-ComponentState {
   $path = Join-Path $root $File
   if (-not (Test-Path $path)) { throw "Component is not installed: $Name" }
   $data = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
-  foreach ($property in @('Enabled', 'Installed', 'SkinLoaded')) {
+  $data | Add-Member -NotePropertyName 'Enabled' -NotePropertyValue $Value -Force
+  foreach ($property in @('Installed', 'SkinLoaded')) {
     if ($data.PSObject.Properties.Name -contains $property) {
       $data | Add-Member -NotePropertyName $property -NotePropertyValue $Value -Force
     }
@@ -52,9 +44,13 @@ if ($Component) {
   else { throw 'Specify Enable or Disable with Component.' }
 }
 
-$state = [ordered]@{}
-foreach ($key in $components.Keys) {
-  $state[$key] = Get-ComponentState -Name $key -File $components[$key]
+if (-not $Status -and -not $Component) { $Status = $true }
+
+if ($Status) {
+  $state = [ordered]@{}
+  foreach ($key in $components.Keys) {
+    $state[$key] = Get-ComponentState -File $components[$key]
+  }
+  [pscustomobject]$state | ConvertTo-Json -Compress -Depth 5
 }
-[pscustomobject]$state | ConvertTo-Json -Compress -Depth 5
 exit 0

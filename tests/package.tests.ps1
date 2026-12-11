@@ -19,6 +19,13 @@ try {
   }
   Assert-True (Test-Path (Join-Path $output 'assets/core/manifest.json')) 'package must contain visual asset manifest'
   Assert-True (Test-Path (Join-Path $output 'runtime/MacThemeHelper.ahk')) 'package must contain helper runtime'
+  Assert-True (Test-Path (Join-Path $output 'scripts/highfid/install.ps1')) 'package must contain high-fidelity install command'
+  Assert-True (Test-Path (Join-Path $output 'scripts/highfid/repair.ps1')) 'package must contain high-fidelity repair command'
+  Assert-True (Test-Path (Join-Path $output 'src/HighFid/Installer.psm1')) 'package must contain high-fidelity module'
+  Assert-True (Test-Path (Join-Path $output 'tests/highfid/review-fixes.tests.ps1')) 'package must contain high-fidelity tests'
+  $readmeText = Get-Content (Join-Path $output 'README.md') -Raw -Encoding UTF8
+  Assert-True ($readmeText -match 'Administrator privileges are required for high-fidelity commands') 'README must disclose admin requirement'
+  Assert-True ($readmeText -notmatch 'No administrator privileges are required') 'README must not claim all commands are admin-free'
 
   $evidence = Join-Path $output 'evidence'
   foreach ($file in @('screenshots.txt', 'logs.txt', 'no-admin-proof.txt', 'rollback-check.txt', 'win10-26h2-checklist.txt')) {

@@ -6,7 +6,7 @@ Import-Module $module -Force
 
 try {
   Invoke-HighFidRollback -TestRoot $TestRoot
-  Get-HighFidStatus -TestRoot $TestRoot | ConvertTo-Json -Compress -Depth 4
+  Get-HighFidStatus -TestRoot $TestRoot | ConvertTo-Json -Compress -Depth 6
   exit 0
 }
 catch {
