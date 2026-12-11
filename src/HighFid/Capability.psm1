@@ -146,11 +146,26 @@ function Get-HighFidCapabilityStatus {
     Get-HighFidCapabilityStatusItem -Root $root -Capability $_ -Manifest $manifest -ToolState $toolState
   })
 
+  $toolOrigins = [ordered]@{}
+  if ($null -ne $manifest -and $null -ne $manifest.runtimes) {
+    foreach ($property in $manifest.runtimes.PSObject.Properties) {
+      $toolOrigins[$property.Name] = Get-HighFidRuntimeInfo -Manifest $manifest -RuntimeName $property.Name
+    }
+  }
+  $rollbackManifest = if ($null -eq $manifest) { $null } else {
+    [pscustomobject][ordered]@{
+      version      = $manifest.version
+      installedAt  = $manifest.installedAt
+      toolOrigins  = [pscustomobject]$toolOrigins
+    }
+  }
+
   return [pscustomobject][ordered]@{
-    root         = $root
-    generatedAt  = (Get-Date).ToUniversalTime().ToString('o')
-    capabilities = $capabilities
-    tools        = $toolState
+    root             = $root
+    generatedAt      = (Get-Date).ToUniversalTime().ToString('o')
+    capabilities     = $capabilities
+    tools            = $toolState
+    rollbackManifest = $rollbackManifest
   }
 }
 
@@ -292,6 +307,8 @@ function Disable-HighFidCapability {
 function Uninstall-HighFidCapability {
   param([string]$Root, [object]$Capability)
   Restore-HighFidCapabilityRollback -Root $Root -Capability $Capability
+  $effectPath = Join-Path $Root (Join-Path 'capabilities' (Join-Path 'effects' ($Capability.Name + '.json')))
+  if (Test-Path -LiteralPath $effectPath) { Remove-Item -LiteralPath $effectPath -Force }
   Set-HighFidCapabilityState -Root $Root -Name $Capability.Name -State 'not-installed' -Reason 'uninstalled'
 
   foreach ($dependency in $Capability.Dependencies) {
