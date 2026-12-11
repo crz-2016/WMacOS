@@ -1,5 +1,3 @@
-#Persistent
-
 featureFile := A_ScriptDir "\features.ini"
 dockEnabled := IniRead(featureFile, "Features", "Dock", "1")
 launchpadEnabled := IniRead(featureFile, "Features", "Launchpad", "1")
@@ -54,7 +52,11 @@ SetTimer(UpdateTarget, 200)
 
 UpdateTarget() {
     global targetHwnd, owned
-    hwnd := WinGetID("A")
+    try {
+        hwnd := WinGetID("A")
+    } catch {
+        hwnd := 0
+    }
     if (hwnd && !owned.Has(hwnd))
         targetHwnd := hwnd
 }
